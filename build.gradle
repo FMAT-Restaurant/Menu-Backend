@@ -26,6 +26,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-security'
+	// Verifica la firma, exp, iss y aud del JWT Bearer (BE-12); Spring Boot no administra su versión.
+	implementation 'com.nimbusds:nimbus-jose-jwt:10.6'
 	// ImageIO del JDK no decodifica WebP; este plugin agrega el lector.
 	implementation 'com.twelvemonkeys.imageio:imageio-webp:3.15.3'
 	runtimeOnly 'org.postgresql:postgresql'

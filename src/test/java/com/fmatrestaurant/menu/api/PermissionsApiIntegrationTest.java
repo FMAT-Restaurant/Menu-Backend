@@ -14,16 +14,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,10 +57,12 @@ import com.fmatrestaurant.menu.infrastructure.repository.CategoryRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.IdempotencyRecordRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.ImageRepository;
 import com.jayway.jsonpath.JsonPath;
+import com.nimbusds.jwt.PlainJWT;
 
 /**
- * Authorization by the {@code permissions} of the Bearer credential (BE-13, RF-GEN-01). Every request sets
- * its own credential: this class does not import the TK-ADMIN default. Requires Docker.
+ * Verification of the Bearer credential (BE-12) and authorization by its {@code permissions} (BE-13,
+ * RF-GEN-01). Every request sets its own credential: this class does not import the TK-ADMIN default.
+ * Requires Docker.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
@@ -224,6 +233,49 @@ class PermissionsApiIntegrationTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.error.message").isString())
 				.andExpect(conformsToContract());
+	}
+
+	static Stream<Arguments> unverifiableTokens() {
+		Date anHourAgo = Date.from(Instant.now().minus(Duration.ofHours(1)));
+		return Stream.of(
+				Arguments.of(Named.of("firma de otra clave",
+						TestTokens.sign(TestTokens.claims("*").build(), TestTokens.newRsaKeyPair().getPrivate()))),
+				Arguments.of(Named.of("vencido",
+						TestTokens.sign(TestTokens.claims("*").expirationTime(anHourAgo).build()))),
+				Arguments.of(Named.of("iss distinto",
+						TestTokens.sign(TestTokens.claims("*").issuer("urn:fmat:restaurant:otro").build()))),
+				Arguments.of(Named.of("aud sin Menu",
+						TestTokens.sign(TestTokens.claims("*").audience("inventory").build()))),
+				Arguments.of(Named.of("sin firmar (alg none)",
+						new PlainJWT(TestTokens.claims("*").build()).serialize())));
+	}
+
+	@ParameterizedTest(name = "[{index}] {0}")
+	@MethodSource("unverifiableTokens")
+	@DisplayName("TC-GEN-01-CA4 — Menu verifica el JWT: firma, exp, iss o aud inválidos responden 401 sin cambios")
+	void unverifiableTokensAreUnauthorized(String token) throws Exception {
+		mockMvc.perform(get(CATEGORIES).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.error.message").isString())
+				.andExpect(conformsToContract());
+		createCategory(token, UUID.randomUUID(), "Categoría GEN-01-CA4")
+				.andExpect(status().isUnauthorized())
+				.andExpect(header().doesNotExist(HttpHeaders.ETAG))
+				.andExpect(jsonPath("$.error.message").isString())
+				.andExpect(conformsToContract());
+		assertEquals(0, categoryRepository.count());
+		assertEquals(0, idempotencyRecords.count());
+	}
+
+	@Test
+	@DisplayName("TC-GEN-01-CA4 — Con un token firmado y válido se aplican sin cambios las reglas de BE-13")
+	void aVerifiedTokenKeepsTheAuthorizationRules() throws Exception {
+		createCategory(TestTokens.allBut("menu:categories:write"), UUID.randomUUID(), "Sin permiso")
+				.andExpect(status().isForbidden())
+				.andExpect(conformsToContract());
+		createCategory(TestTokens.with("menu:categories:write"), UUID.randomUUID(), "Categoría verificada")
+				.andExpect(status().isCreated());
+		assertEquals(1, categoryRepository.count());
 	}
 
 	@Test
