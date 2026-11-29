@@ -131,4 +131,22 @@ public class RecipeRevision {
 		return List.copyOf(ingredients);
 	}
 
+	/**
+	 * Whether both revisions define the same recipe: the same texts and the same ingredient lines, in the same order,
+	 * with the same article and quantity (RF-REC-04.CA3). The number, the recipe, the availability and the name and
+	 * unit that Inventory reported for each article do not count.
+	 */
+	public boolean sameContentAs(RecipeRevision other) {
+		if (!name.equals(other.name) || !description.equals(other.description)
+				|| !instructions.equals(other.instructions) || ingredients.size() != other.ingredients.size()) {
+			return false;
+		}
+		for (int i = 0; i < ingredients.size(); i++) {
+			if (!ingredients.get(i).sameLineAs(other.ingredients.get(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 }

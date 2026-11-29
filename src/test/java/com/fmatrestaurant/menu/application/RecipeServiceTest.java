@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -22,11 +23,13 @@ import com.fmatrestaurant.menu.application.exception.RecipeNotFoundException;
 import com.fmatrestaurant.menu.application.exception.StaleRecipeException;
 import com.fmatrestaurant.menu.application.service.RecipeService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClientException;
@@ -336,6 +339,86 @@ class RecipeServiceTest {
 		assertEquals("/name", exception.getPath());
 		assertEquals(1, current.getRecipe().getCurrentRevision());
 		verify(revisionRepository, never()).saveAndFlush(any(RecipeRevision.class));
+	}
+
+	@Test
+	@DisplayName("RF-REC-04.CA3: una edición con los mismos datos no publica una revisión")
+	void updateWithTheSameValuesPublishesNothing() {
+		RecipeRevision current = existing(1);
+
+		RecipeRevision result = service.update(RECIPE_ID, VERSION, "Burger", " Classic ", "Grill and serve",
+				List.of(ingredient(BEEF, "2.0")));
+
+		assertSame(current, result);
+		assertEquals(1, current.getRecipe().getCurrentRevision());
+		verify(recipeRepository, never()).saveAndFlush(any(Recipe.class));
+		verify(revisionRepository, never()).saveAndFlush(any(RecipeRevision.class));
+	}
+
+	@Test
+	@DisplayName("RF-REC-04.CA1: cambiar solo la cantidad de una línea publica la revisión siguiente")
+	void updateWithAnotherQuantityPublishes() {
+		existing(1);
+
+		RecipeRevision next = service.update(RECIPE_ID, VERSION, "Burger", "Classic", "Grill and serve",
+				List.of(ingredient(BEEF, "3")));
+
+		assertEquals(2, next.getRevision());
+		verify(revisionRepository).saveAndFlush(next);
+	}
+
+	@Test
+	@DisplayName("RF-REC-06: el historial se pide paginado y ordenado por número de revisión")
+	void listRevisionsPagesTheHistoryInOrder() {
+		RecipeRevision current = existing(1);
+		when(recipeRepository.existsById(RECIPE_ID)).thenReturn(true);
+		when(revisionRepository.findByRecipeId(eq(RECIPE_ID), any(Pageable.class)))
+				.thenReturn(new PageImpl<>(List.of(current)));
+
+		Page<RecipeRevision> page = service.listRevisions(RECIPE_ID, 2, 5);
+
+		assertEquals(List.of(current), page.getContent());
+		ArgumentCaptor<Pageable> request = ArgumentCaptor.forClass(Pageable.class);
+		verify(revisionRepository).findByRecipeId(eq(RECIPE_ID), request.capture());
+		assertEquals(1, request.getValue().getPageNumber());
+		assertEquals(5, request.getValue().getPageSize());
+		assertEquals(Sort.by("revision"), request.getValue().getSort());
+	}
+
+	@Test
+	@DisplayName("RF-REC-06: el historial de una receta que nunca existió no se encuentra")
+	void listRevisionsOfAMissingRecipeFails() {
+		when(recipeRepository.existsById(RECIPE_ID)).thenReturn(false);
+
+		assertThrows(RecipeNotFoundException.class, () -> service.listRevisions(RECIPE_ID, 1, 12));
+		verify(revisionRepository, never()).findByRecipeId(any(), any());
+	}
+
+	@Test
+	@DisplayName("La paginación del historial se valida antes de consultarlo")
+	void listRevisionsValidatesThePage() {
+		assertEquals("page", assertThrows(InvalidFieldException.class,
+				() -> service.listRevisions(RECIPE_ID, 0, 12)).getPath());
+		assertEquals("pageSize", assertThrows(InvalidFieldException.class,
+				() -> service.listRevisions(RECIPE_ID, 1, 0)).getPath());
+		verify(revisionRepository, never()).findByRecipeId(any(), any());
+	}
+
+	@Test
+	@DisplayName("La versión del historial es la de la receta, también eliminada")
+	void historyVersionIsTheVersionOfTheRecipe() {
+		RecipeRevision current = existing(1);
+		assertEquals(VERSION, service.historyVersion(RECIPE_ID));
+
+		current.getRecipe().delete();
+		assertEquals(VERSION, service.historyVersion(RECIPE_ID));
+
+		ReflectionTestUtils.setField(current.getRecipe(), "version", null);
+		assertEquals(0, service.historyVersion(RECIPE_ID));
+
+		UUID missing = UUID.randomUUID();
+		when(recipeRepository.findById(missing)).thenReturn(Optional.empty());
+		assertThrows(RecipeNotFoundException.class, () -> service.historyVersion(missing));
 	}
 
 	/** A recipe as loaded by JPA, at the given revision, with its current revision. */

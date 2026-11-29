@@ -44,8 +44,6 @@ class OpenApiSpecTest {
 	private static final Set<String> PENDING = Set.of(
 			// BE-15 (#66)
 			"getPrintableMenu",
-			// BE-16 (#67)
-			"listMenuRecipeRevisions", "getMenuRecipeRevision",
 			// BE-17 (#68)
 			"replaceMenuImageFile");
 
