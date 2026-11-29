@@ -102,4 +102,9 @@ public class ComponentIngredient {
 		return unit;
 	}
 
+	/** Same article and same quantity: {@code 200} and {@code 200.0} are the same quantity. */
+	public boolean sameLineAs(ComponentIngredient other) {
+		return inventoryItemId.equals(other.inventoryItemId) && quantity.compareTo(other.quantity) == 0;
+	}
+
 }

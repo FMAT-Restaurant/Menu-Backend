@@ -7,6 +7,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -22,6 +24,9 @@ public interface RecipeRevisionRepository extends JpaRepository<RecipeRevision, 
 		JpaSpecificationExecutor<RecipeRevision> {
 
 	Optional<RecipeRevision> findByRecipeIdAndRevision(UUID recipeId, int revision);
+
+	/** The revisions of a recipe, deleted or not, in the order of the page request. */
+	Page<RecipeRevision> findByRecipeId(UUID recipeId, Pageable pageable);
 
 	boolean existsByRecipeIdAndRevision(UUID recipeId, int revision);
 

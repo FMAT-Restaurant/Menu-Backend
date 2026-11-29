@@ -117,6 +117,16 @@ Durante 24 horas desde el primer éxito, repetir la misma solicitud con la misma
 
 `DELETE /api/v1/menu/recipes/{recipeId}` (REQ-MENU-REC-005) exige `If-Match` y rechaza con `409` cualquier referencia desde una opción de una oferta existente, sin filtrar por estado ni revisión. La baja retira la receta de la biblioteca; conserva sus revisiones publicadas y sus ingredientes.
 
+## Historial de revisiones de recetas
+
+Cada edición aceptada de una receta publica la revisión siguiente y la hace vigente (RF-REC-04.CA1). Una edición que no cambia nada no publica revisión y devuelve la vigente con el mismo ETag (RF-REC-04.CA3). Para decidirlo se comparan el nombre, la descripción y las instrucciones (sin espacios al inicio y al final) y las líneas de ingrediente en orden, con el mismo artículo y la misma cantidad (`200` y `200.0` son iguales). El nombre y la unidad que reporta Inventario no cuentan.
+
+- `GET /menu/recipes/{recipeId}/revisions` (`listMenuRecipeRevisions`): todas las revisiones, paginadas (`page`, `pageSize`) en orden ascendente de número.
+- `GET /menu/recipes/{recipeId}/revisions/{revision}` (`getMenuRecipeRevision`): una revisión.
+- Ambas exigen `menu:recipes:read` y siguen respondiendo después de eliminar la receta (RF-REC-05.CA2, RF-REC-06.CA2). Una receta que nunca existió o una revisión inexistente responden `404`.
+- **ETag:** la lista usa `"revisions-<versión de la receta>"`, que cambia con cada revisión publicada y con la baja. Una revisión no cambia nunca, así que su ETag es `"revision-<número>"`. Con un `If-None-Match` vigente ambas responden `304`. Ninguno de los dos sirve como `If-Match`.
+- `inventoryItem` de cada línea muestra el nombre y la unidad que Inventario reportó al publicar la revisión, sin volver a consultarlo.
+
 ## Errores 404
 
 Los errores 404 mantienen el formato `{ "error": { "message": "..." } }`. Cuando falta una entidad, el mensaje identifica el tipo y el ID; para revisiones de recetas también identifica la revisión. Las rutas inexistentes y los UUID inválidos devuelven un 404 JSON con `The requested resource was not found.`.

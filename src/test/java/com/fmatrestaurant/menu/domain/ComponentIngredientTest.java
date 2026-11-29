@@ -1,8 +1,10 @@
 package com.fmatrestaurant.menu.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 
@@ -87,6 +89,18 @@ class ComponentIngredientTest {
 		assertEquals(ingredient.getItemName(), copy.getItemName());
 		assertEquals(ingredient.getUnit(), copy.getUnit());
 		assertEquals(ingredient.getQuantity(), copy.getQuantity());
+	}
+
+	@Test
+	void theSameLineHasTheSameArticleAndQuantity() {
+		ComponentIngredient line = new ComponentIngredient(BEEF, new BigDecimal("200"));
+
+		assertTrue(line.sameLineAs(new ComponentIngredient(new InventoryItem(ITEM, "Renamed", "g"),
+				new BigDecimal("200.00"))));
+		assertTrue(line.sameLineAs(line.copy()));
+		assertFalse(line.sameLineAs(new ComponentIngredient(BEEF, new BigDecimal("201"))));
+		assertFalse(line.sameLineAs(new ComponentIngredient(new InventoryItem("INV-other", "Beef patty", "unit"),
+				new BigDecimal("200"))));
 	}
 
 }

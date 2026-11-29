@@ -76,6 +76,32 @@ public class RecipeController {
 		return ResponseEntity.ok().eTag(etag(recipe)).body(new DataResponse<>(RecipeDetail.of(recipe)));
 	}
 
+	/**
+	 * The history of the recipe, oldest revision first (RF-REC-06.CA1), also after its deletion (RF-REC-06.CA2).
+	 * The ETag follows the version of the recipe, which changes with every published revision and with the
+	 * deletion, so a conditional GET answers 304 while the history is the same.
+	 */
+	@GetMapping("/{recipeId}/revisions")
+	public ResponseEntity<RecipeRevisionListResponse> listRevisions(@PathVariable UUID recipeId,
+			@RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "12") int pageSize) {
+		Page<RecipeRevision> revisions = recipeService.listRevisions(recipeId, page, pageSize);
+		return ResponseEntity.ok().eTag("\"revisions-" + recipeService.historyVersion(recipeId) + "\"")
+				.body(new RecipeRevisionListResponse(revisions.getContent().stream().map(RecipeRevisionData::of).toList(),
+						new PageMeta(page, pageSize, revisions.getTotalElements(), revisions.getTotalPages())));
+	}
+
+	/**
+	 * One revision of the recipe, also after its deletion (RF-REC-06.CA2). A revision never changes
+	 * (RF-REC-05.CA1), so its ETag is its number.
+	 */
+	@GetMapping("/{recipeId}/revisions/{revision}")
+	public ResponseEntity<DataResponse<RecipeRevisionData>> getRevision(@PathVariable UUID recipeId,
+			@PathVariable int revision) {
+		RecipeRevision found = recipeService.getRevision(recipeId, revision);
+		return ResponseEntity.ok().eTag("\"revision-" + found.getRevision() + "\"")
+				.body(new DataResponse<>(RecipeRevisionData.of(found)));
+	}
+
 	/** Removes an unused recipe from the library, preserving its published revisions. */
 	@DeleteMapping("/{recipeId}")
 	public ResponseEntity<Void> delete(@PathVariable UUID recipeId,
@@ -141,6 +167,21 @@ public class RecipeController {
 	}
 
 	public record RecipeListResponse(List<RecipeSummary> data, PageMeta meta) {
+	}
+
+	/** A revision of the history, as it was published (schema {@code RecipeRevision}). */
+	public record RecipeRevisionData(UUID recipeId, int revision, String name, String description,
+			String instructions, List<IngredientLine> ingredients) {
+
+		static RecipeRevisionData of(RecipeRevision revision) {
+			return new RecipeRevisionData(revision.getRecipe().getId(), revision.getRevision(), revision.getName(),
+					revision.getDescription(), revision.getInstructions(),
+					revision.getIngredients().stream().map(IngredientLine::of).toList());
+		}
+
+	}
+
+	public record RecipeRevisionListResponse(List<RecipeRevisionData> data, PageMeta meta) {
 	}
 
 }

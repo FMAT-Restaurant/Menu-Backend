@@ -122,9 +122,39 @@ public class RecipeService {
 	}
 
 	/**
+	 * Every revision of a recipe, oldest first (RF-REC-06). The history stays readable after the recipe is
+	 * deleted (RF-REC-05.CA2, RF-REC-06.CA2).
+	 *
+	 * @throws RecipeNotFoundException if the recipe never existed
+	 * @throws InvalidFieldException if the page or the page size are not valid
+	 */
+	@Transactional(readOnly = true)
+	public Page<RecipeRevision> listRevisions(UUID recipeId, int page, int pageSize) {
+		Pages.check(page, pageSize);
+		if (!recipeRepository.existsById(recipeId)) {
+			throw new RecipeNotFoundException(recipeId);
+		}
+		return revisionRepository.findByRecipeId(recipeId,
+				PageRequest.of(page - 1, pageSize, Sort.by("revision")));
+	}
+
+	/**
+	 * The version of a recipe, deleted or not, for the ETag of its history: it changes with every published
+	 * revision and with the deletion.
+	 *
+	 * @throws RecipeNotFoundException if the recipe never existed
+	 */
+	@Transactional(readOnly = true)
+	public long historyVersion(UUID recipeId) {
+		Long version = recipeRepository.findById(recipeId).orElseThrow(() -> new RecipeNotFoundException(recipeId))
+				.getVersion();
+		return version == null ? 0 : version;
+	}
+
+	/**
 	 * Publishes a new revision with the given changes; a {@code null} value keeps the current one.
-	 * The ingredients, when sent, replace the whole list. When nothing is sent, no revision is
-	 * published.
+	 * The ingredients, when sent, replace the whole list. When nothing is sent, or what is sent is
+	 * what the current revision already has, no revision is published (RF-REC-04.CA3).
 	 *
 	 * @param expectedVersion the version of the recipe the client read
 	 * @throws RecipeNotFoundException if the recipe does not exist
@@ -150,6 +180,10 @@ public class RecipeService {
 				instructions == null ? current.getInstructions() : instructions,
 				lines == null ? current.getIngredients().stream().map(ComponentIngredient::copy).toList()
 						: ingredients(lines));
+		if (next.sameContentAs(current)) {
+			// An edition without changes publishes nothing (RF-REC-04.CA3).
+			return current;
+		}
 		next.inheritAvailability(current);
 		recipe.publishNextRevision();
 		recipeRepository.saveAndFlush(recipe);
