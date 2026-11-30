@@ -34,6 +34,20 @@ public interface CatalogEntryRepository extends JpaRepository<CatalogEntry, UUID
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<CatalogEntry> findWithLockById(UUID id);
 
+	/**
+	 * The entries that own the image, directly or through one of their offers, locked until the end of the
+	 * transaction so none of them can be archived while its image changes. The status is deliberately not part of
+	 * the query: it is checked on the locked rows.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			select e from CatalogEntry e
+			where e.imageId = :imageId
+				or exists (select o.id from CatalogOffer o where o.entry = e and o.imageId = :imageId)
+			order by e.id
+			""")
+	List<CatalogEntry> findImageOwnersWithLock(@Param("imageId") UUID imageId);
+
 	/** Counts distinct entries in the menu for each requested category. */
 	@Query("""
 			select category.id as categoryId, count(distinct entry.id) as entryCount

@@ -41,9 +41,7 @@ class OpenApiSpecTest {
 	 * Operations of the contract that are not implemented yet. Each Feature ticket removes its own when it
 	 * adds the handler; the test fails if one is implemented and still listed.
 	 */
-	private static final Set<String> PENDING = Set.of(
-			// BE-17 (#68)
-			"replaceMenuImageFile");
+	private static final Set<String> PENDING = Set.of();
 
 	/** Paths of Inventario, referenced by the contract but served by the Inventory microservice. */
 	private static final Set<String> INVENTORY_PATHS = Set.of("/items", "/items/{}");

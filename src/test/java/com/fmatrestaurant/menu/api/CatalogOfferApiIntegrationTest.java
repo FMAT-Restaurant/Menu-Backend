@@ -707,19 +707,21 @@ class CatalogOfferApiIntegrationTest {
 	}
 
 	@Test
-	void listingLoadsEntriesAndSlotsInBatches() throws Exception {
+	void listingLoadsEntriesSlotsAndImageVersionsInBatches() throws Exception {
+		byte[] file = png();
 		for (int i = 0; i < 5; i++) {
 			UUID entry = entryRepository.save(new CatalogEntry(1L, "Entry " + i, "Tasty", imageId, List.of())).getId();
-			createOffer(entry, offerBody("Individual", "10")).andExpect(status().isCreated());
+			UUID offerImage = imageRepository.save(new Image("image/png", file)).getId();
+			createOffer(entry, offerBody("Individual", "10").replace(imageId.toString(), offerImage.toString()))
+					.andExpect(status().isCreated());
 		}
 		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
 		statistics.clear();
 
 		mockMvc.perform(get(OFFERS)).andExpect(jsonPath("$.data", hasSize(5)));
 
-		// The page, its entries, its slots and their options (for isAvailable), whatever the page size; one query
-		// per offer would be 16.
-		assertEquals(4, statistics.getPrepareStatementCount());
+		// The page, entries, slots, options for isAvailable, and one batch of image versions.
+		assertEquals(5, statistics.getPrepareStatementCount());
 	}
 
 	private void expectRejected(String id, String etag, String json, String path) throws Exception {

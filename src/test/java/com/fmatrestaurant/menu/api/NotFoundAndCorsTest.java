@@ -95,10 +95,20 @@ class NotFoundAndCorsTest {
 				.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
 	}
 
+	/** replaceMenuImageFile is a PUT with If-Match. */
+	@Test
+	void acceptsThePreflightOfAReplacement() throws Exception {
+		mvc.perform(options("/api/v1/menu/media/images/" + ID).header("Origin", "http://localhost:5173")
+				.header("Access-Control-Request-Method", "PUT")
+				.header("Access-Control-Request-Headers", "content-type,authorization,if-match"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+	}
+
 	@Test
 	void rejectsUnapprovedMethodsAndHeaders() throws Exception {
 		mvc.perform(options(PATH).header("Origin", "http://localhost:5173")
-				.header("Access-Control-Request-Method", "PUT"))
+				.header("Access-Control-Request-Method", "TRACE"))
 				.andExpect(status().isForbidden());
 		mvc.perform(options(PATH).header("Origin", "http://localhost:5173")
 				.header("Access-Control-Request-Method", "GET")

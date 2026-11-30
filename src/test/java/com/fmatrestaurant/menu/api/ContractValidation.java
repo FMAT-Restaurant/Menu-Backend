@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.ResultMatcher;
 import com.atlassian.oai.validator.OpenApiInteractionValidator;
 import com.atlassian.oai.validator.mockmvc.MockMvcResponse;
 import com.atlassian.oai.validator.model.Request;
+import com.atlassian.oai.validator.report.LevelResolver;
 import com.atlassian.oai.validator.report.SimpleValidationReportFormat;
 import com.atlassian.oai.validator.report.ValidationReport;
 
@@ -29,10 +30,15 @@ public final class ContractValidation {
 	/** The contract paths are relative to its server URL. */
 	private static final String BASE_PATH = "/api/v1";
 
-	private static final OpenApiInteractionValidator VALIDATOR = OpenApiInteractionValidator
-			.createForInlineApiSpecification(servedContract())
-			.withBasePathOverride(BASE_PATH)
-			.build();
+	private static final OpenApiInteractionValidator VALIDATOR = validator(LevelResolver.create().build());
+
+	/**
+	 * For 422 only: ValidationError is an {@code allOf}, and the {@code additionalProperties: false} that the
+	 * library injects makes each part reject the fields of the other, so no response could match it.
+	 */
+	private static final OpenApiInteractionValidator UNPROCESSABLE_VALIDATOR = validator(LevelResolver.create()
+			.withLevel("validation.schema.additionalProperties", ValidationReport.Level.IGNORE)
+			.build());
 
 	private ContractValidation() {
 	}
@@ -53,8 +59,17 @@ public final class ContractValidation {
 	/** The contract violations of the response of a request. */
 	public static ValidationReport validate(MvcResult result) {
 		MockHttpServletRequest request = result.getRequest();
-		return VALIDATOR.validateResponse(request.getRequestURI(), Request.Method.valueOf(request.getMethod()),
+		OpenApiInteractionValidator validator = result.getResponse().getStatus() == 422 ? UNPROCESSABLE_VALIDATOR
+				: VALIDATOR;
+		return validator.validateResponse(request.getRequestURI(), Request.Method.valueOf(request.getMethod()),
 				MockMvcResponse.of(result.getResponse()));
+	}
+
+	private static OpenApiInteractionValidator validator(LevelResolver levels) {
+		return OpenApiInteractionValidator.createForInlineApiSpecification(servedContract())
+				.withBasePathOverride(BASE_PATH)
+				.withLevelResolver(levels)
+				.build();
 	}
 
 	private static String servedContract() {

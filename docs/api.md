@@ -50,7 +50,8 @@ Ni el Gateway ni Menu consultan la versión de sesión (`tv`): tras cerrar sesi�
   - La ruta está dentro de la API, con sus prefijos comunes y junto a la imagen, así que el Gateway la reenvía igual que el resto de `/api/v1/menu/**`.
   - Sirve el archivo **sin permisos ni token**, así que un `<img src>` funciona.
   - El contrato no la define.
-  - Responde con `Content-Type`, `Cache-Control: no-cache, public` y un `ETag`, que es el SHA-256 del archivo y cambia si se reemplaza (BE-17). Con un `If-None-Match` vigente responde 304.
+  - Responde con `Content-Type`, `Cache-Control: no-cache, public` y el SHA-256 del archivo como `ETag`. Con un `If-None-Match` vigente responde 304.
+  - La URL de un archivo reemplazado responde 404. Consulte [Imágenes](#imágenes).
   - `GET /menu/media/images/{imageId}` (`getMenuImage`) sigue exigiendo `menu:images:write`, como dice el contrato. Solo sirve para obtener el ETag y preparar el reemplazo del archivo.
 
 ### Implementación
@@ -91,6 +92,29 @@ La disponibilidad cambia sin que cambie la versión de la entrada o la oferta, p
 - **Oferta:** la huella es un CRC32 de los valores `isAvailable` de la oferta, sus grupos y sus opciones.
 
 Así, un `If-None-Match` con un ETag anterior al cambio responde 200 con el valor nuevo, no 304. `If-Match` compara solo la versión, así que un cambio de disponibilidad no hace fallar con 412 la edición de un administrador; también se acepta `"rev-<versión>"`. Categorías y recetas siguen con `"rev-<versión>"`.
+
+Reemplazar el archivo de la imagen cambia las URL que muestra la entrada o la oferta sin cambiar su versión. Por eso, tras el primer reemplazo, la huella termina en `i<versión de la imagen>` (por ejemplo, `"rev-0-ui1"`). Tampoco afecta a `If-Match`.
+
+## Imágenes
+
+| Operación | Respuesta |
+| --------- | --------- |
+| `POST /menu/media/images` | 201 con `data.id`, `data.url`, `data.thumbnailUrl` y `ETag` |
+| `GET /menu/media/images/{imageId}` (`getMenuImage`) | 200 con los metadatos JSON y el `ETag` vigente. Con un `If-None-Match` vigente responde 304. El archivo se descarga desde `data.url` |
+| `PUT /menu/media/images/{imageId}` (`replaceMenuImageFile`) | 200 con el mismo `data.id`, URL nuevas y `ETag` nuevo |
+
+El `PUT` recibe el archivo en la parte `file` de `multipart/form-data` y exige `menu:images:write` e `If-Match`. El reemplazo descarta el archivo anterior (RF-IMG-04.CA2).
+
+Un rechazo conserva el archivo vigente.
+
+- `428` cuando falta `If-Match`.
+- `412` cuando el ETag es obsoleto, débil o pertenece a otro recurso.
+- `422` cuando el archivo incumple las reglas de carga.
+- `409` con `error.code` igual a `IMAGE_OWNER_ARCHIVED` cuando la imagen pertenece a una entrada archivada o a una de sus ofertas.
+
+La imagen y las entradas que la usan quedan bloqueadas durante el reemplazo. Solo se acepta uno de dos reemplazos con el mismo ETag. La versión aumenta aunque el archivo nuevo tenga los mismos bytes. `If-Match` exige el ETag exacto, incluido el que se devolvió al cargar la imagen si esta sigue en su versión inicial.
+
+La URL inicial termina en `/{imageId}/file`. Tras el primer reemplazo termina en `/{imageId}/file?v=<versión>`. `thumbnailUrl` apunta al mismo archivo. Antes de iniciar esta versión con una base de datos existente, ejecute [`sql/image-version.sql`](sql/image-version.sql).
 
 ## Catálogo visible
 
@@ -161,7 +185,7 @@ menu.cors.allow-localhost=true
 
 O con las variables `MENU_CORS_ALLOWED_ORIGINS` y `MENU_CORS_ALLOW_LOCALHOST` (Compose las toma de `.env`). La lista debe contener orígenes HTTP(S) exactos separados por comas, sin rutas, barra final ni comodines; una configuración inválida impide el arranque. Una lista vacía permite únicamente localhost si está habilitado. En producción, establecer `MENU_CORS_ALLOW_LOCALHOST=false` y declarar los orígenes autorizados.
 
-La política global cubre errores y recursos estáticos. Permite `GET`, `HEAD`, `POST`, `PATCH`, `DELETE` y `OPTIONS`; acepta `Accept`, `Content-Type`, `Authorization`, `If-Match`, `If-None-Match` e `Idempotency-Key`; expone `ETag`, `Location` y `Retry-After` al navegador. Los preflight se cachean una hora. No habilita credenciales de cookies cross-origin; el token explícito en `Authorization` sí está permitido. CORS no sustituye la autenticación ni restringe clientes sin cabecera `Origin`.
+La política global cubre errores y recursos estáticos. Permite `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`. Acepta `Accept`, `Content-Type`, `Authorization`, `If-Match`, `If-None-Match` e `Idempotency-Key` y expone `ETag`, `Location` y `Retry-After` al navegador. Los preflight se cachean una hora. No habilita credenciales de cookies cross-origin; el token explícito en `Authorization` sí está permitido. CORS no sustituye la autenticación ni restringe clientes sin cabecera `Origin`.
 
 ## Integración con Inventario
 
@@ -197,3 +221,4 @@ No hay herramienta de migraciones: Hibernate (`ddl-auto=update`, solo desarrollo
 | [`sql/inventory-item-id-to-text.sql`](sql/inventory-item-id-to-text.sql) | `component_ingredient.inventory_item_id` y `slot_option.inventory_item_id` pasan de UUID a `text` |
 | [`sql/recipe-deletion.sql`](sql/recipe-deletion.sql) | Agrega `recipe.deleted` para la baja lógica de recetas |
 | [`sql/source-availability.sql`](sql/source-availability.sql) | Agrega `slot_option.source_available` y la tabla `processed_event` para la disponibilidad que comunica Inventario |
+| [`sql/image-version.sql`](sql/image-version.sql) | Agrega `image.version` para el reemplazo del archivo de una imagen (ETag y URL) |

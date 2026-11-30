@@ -31,7 +31,7 @@ public class CorsConfiguration {
 		if (allowLocalhost) {
 			policy.setAllowedOriginPatterns(List.of("http://localhost:[*]", "https://localhost:[*]"));
 		}
-		policy.setAllowedMethods(List.of("GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"));
+		policy.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		policy.setAllowedHeaders(List.of("Accept", "Content-Type", "Authorization", "If-Match", "If-None-Match",
 				"Idempotency-Key"));
 		policy.setExposedHeaders(List.of("ETag", "Location", "Retry-After"));

@@ -5,7 +5,9 @@ import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -32,6 +34,7 @@ import com.fmatrestaurant.menu.application.service.CatalogViewService.CatalogEnt
 import com.fmatrestaurant.menu.application.service.CatalogViewService.CatalogOfferView;
 import com.fmatrestaurant.menu.application.service.CatalogViewService.CatalogPage;
 import com.fmatrestaurant.menu.application.service.DerivedAvailability.OfferAvailability;
+import com.fmatrestaurant.menu.application.service.ImageService;
 import com.fmatrestaurant.menu.domain.model.CatalogEntry;
 import com.fmatrestaurant.menu.domain.model.CatalogOffer;
 import com.fmatrestaurant.menu.domain.model.Category;
@@ -54,9 +57,13 @@ public class CatalogController {
 
 	private final PrintableMenuService printableMenu;
 
-	public CatalogController(CatalogViewService catalog, PrintableMenuService printableMenu) {
+	private final ImageService imageService;
+
+	public CatalogController(CatalogViewService catalog, PrintableMenuService printableMenu,
+			ImageService imageService) {
 		this.catalog = catalog;
 		this.printableMenu = printableMenu;
+		this.imageService = imageService;
 	}
 
 	/**
@@ -110,7 +117,12 @@ public class CatalogController {
 			@RequestParam(defaultValue = "1") int page,
 			@RequestParam(defaultValue = "12") int pageSize) {
 		CatalogPage result = catalog.page(q, categoryId, page, pageSize);
-		return new CatalogEntryPageResponse(result.entries().stream().map(CatalogViewEntry::of).toList(),
+		Map<UUID, Long> imageVersions = imageService.versions(result.entries().stream()
+				.flatMap(view -> Stream.concat(Stream.of(view.entry().getImageId()),
+						view.offers().stream().map(offer -> offer.offer().getImageId())))
+				.toList());
+		return new CatalogEntryPageResponse(
+				result.entries().stream().map(view -> CatalogViewEntry.of(view, imageVersions)).toList(),
 				new PageMeta(page, pageSize, result.page().getTotalElements(), result.page().getTotalPages()));
 	}
 
@@ -130,12 +142,12 @@ public class CatalogController {
 	public record CatalogViewEntry(UUID id, String brandName, String description, ImageResponse image,
 			List<UUID> categoryIds, @JsonProperty("isAvailable") boolean isAvailable, List<CatalogViewOffer> offers) {
 
-		static CatalogViewEntry of(CatalogEntryView view) {
+		static CatalogViewEntry of(CatalogEntryView view, Map<UUID, Long> imageVersions) {
 			CatalogEntry entry = view.entry();
 			return new CatalogViewEntry(entry.getId(), entry.getBrandName(), entry.getDescription(),
-					ImageResponse.of(entry.getImageId()),
+					ImageResponse.of(entry.getImageId(), imageVersions),
 					entry.getCategories().stream().sorted(BY_NAME).map(Category::getId).toList(), view.available(),
-					view.offers().stream().map(CatalogViewOffer::of).toList());
+					view.offers().stream().map(offer -> CatalogViewOffer.of(offer, imageVersions)).toList());
 		}
 
 	}
@@ -144,11 +156,11 @@ public class CatalogController {
 	public record CatalogViewOffer(UUID id, String presentationTag, BigDecimal basePrice, ImageResponse image,
 			@JsonProperty("isAvailable") boolean isAvailable, CatalogViewComposition composition) {
 
-		static CatalogViewOffer of(CatalogOfferView view) {
+		static CatalogViewOffer of(CatalogOfferView view, Map<UUID, Long> imageVersions) {
 			CatalogOffer offer = view.offer();
 			OfferAvailability available = view.availability();
 			return new CatalogViewOffer(offer.getId(), offer.getPresentationTag(), offer.getBasePrice(),
-					ImageResponse.of(offer.getImageId()), available.available(), new CatalogViewComposition(
+					ImageResponse.of(offer.getImageId(), imageVersions), available.available(), new CatalogViewComposition(
 							offer.getSlots().stream().map(slot -> CatalogViewSlot.of(slot, available)).toList()));
 		}
 
