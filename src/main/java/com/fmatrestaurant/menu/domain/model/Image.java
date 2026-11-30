@@ -13,6 +13,8 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
+import org.hibernate.annotations.ColumnDefault;
+
 import com.fmatrestaurant.menu.domain.exception.InvalidFieldException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -47,6 +49,15 @@ public class Image {
 	@Column(nullable = false)
 	private byte[] data;
 
+	/**
+	 * Number of times the file was replaced. It is not a JPA {@code @Version}: replacing a file with identical bytes
+	 * leaves nothing else dirty and must still change the version, so {@link #replace} increments it while the row is
+	 * locked.
+	 */
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long version;
+
 	protected Image() {
 		// Required by JPA.
 	}
@@ -58,6 +69,24 @@ public class Image {
 	 *         not a supported format, larger than the maximum dimensions or not decodable
 	 */
 	public Image(String declaredContentType, byte[] data) {
+		this.contentType = validate(declaredContentType, data);
+		this.data = data;
+	}
+
+	/**
+	 * Replaces the file, keeping the id; the previous bytes are discarded and the version changes, even if the new
+	 * file is identical. A rejected file changes nothing.
+	 *
+	 * @throws InvalidFieldException under the same rules as a new image
+	 */
+	public void replace(String declaredContentType, byte[] data) {
+		this.contentType = validate(declaredContentType, data);
+		this.data = data;
+		this.version++;
+	}
+
+	/** @return the real content type of a valid file */
+	private static String validate(String declaredContentType, byte[] data) {
 		if (data == null || data.length == 0) {
 			throw new InvalidFieldException(PATH, "The image file is required");
 		}
@@ -73,8 +102,7 @@ public class Image {
 					"The declared type " + declaredContentType + " does not match the file content " + realContentType);
 		}
 		decode(realContentType.substring("image/".length()), data);
-		this.contentType = realContentType;
-		this.data = data;
+		return realContentType;
 	}
 
 	private static String detectContentType(byte[] data) {
@@ -138,6 +166,10 @@ public class Image {
 
 	public byte[] getData() {
 		return data;
+	}
+
+	public long getVersion() {
+		return version;
 	}
 
 }

@@ -128,6 +128,10 @@ class CatalogEntryApiIntegrationTest {
 				.andExpect(jsonPath("$.data.categoryIds", hasSize(2)));
 		mockMvc.perform(get(IMAGES + "/" + imageId))
 				.andExpect(status().isOk())
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(jsonPath("$.data.id").value(imageId.toString()));
+		mockMvc.perform(get(IMAGES + "/" + imageId + "/file"))
+				.andExpect(status().isOk())
 				.andExpect(content().contentType(MediaType.IMAGE_PNG));
 	}
 

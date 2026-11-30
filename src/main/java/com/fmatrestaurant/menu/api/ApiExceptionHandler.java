@@ -33,10 +33,12 @@ import com.fmatrestaurant.menu.application.exception.CatalogOfferNotFoundExcepti
 import com.fmatrestaurant.menu.application.exception.CategoryNotFoundException;
 import com.fmatrestaurant.menu.application.exception.DeletionNotAllowedException;
 import com.fmatrestaurant.menu.application.exception.ImageNotFoundException;
+import com.fmatrestaurant.menu.application.exception.ImageOwnerArchivedException;
 import com.fmatrestaurant.menu.application.exception.RecipeInUseException;
 import com.fmatrestaurant.menu.application.exception.RecipeNotFoundException;
 import com.fmatrestaurant.menu.application.exception.StaleCatalogEntryException;
 import com.fmatrestaurant.menu.application.exception.StaleCatalogOfferException;
+import com.fmatrestaurant.menu.application.exception.StaleImageException;
 import com.fmatrestaurant.menu.application.exception.StaleRecipeException;
 import com.fmatrestaurant.menu.domain.model.Image;
 import com.fmatrestaurant.menu.domain.exception.ArchivedEntryException;
@@ -134,7 +136,7 @@ public class ApiExceptionHandler {
 	}
 
 	@ExceptionHandler({ StaleCatalogEntryException.class, StaleCatalogOfferException.class, StaleRecipeException.class,
-			OptimisticLockingFailureException.class })
+			StaleImageException.class, OptimisticLockingFailureException.class })
 	ResponseEntity<ErrorEnvelope> stale() {
 		return error(HttpStatus.PRECONDITION_FAILED, "The resource has changed since it was read.");
 	}
@@ -149,6 +151,13 @@ public class ApiExceptionHandler {
 	@ExceptionHandler({ DeletionNotAllowedException.class, ArchivedEntryException.class })
 	ResponseEntity<ErrorEnvelope> notAllowedInCurrentState(RuntimeException e) {
 		return error(HttpStatus.CONFLICT, e.getMessage());
+	}
+
+	/** The only domain error code so far; the contract requires it in this answer of replaceMenuImageFile. */
+	@ExceptionHandler(ImageOwnerArchivedException.class)
+	ResponseEntity<CodedErrorEnvelope> imageOwnerArchived(ImageOwnerArchivedException e) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(new CodedErrorEnvelope(new CodedError(e.getMessage(), "IMAGE_OWNER_ARCHIVED")));
 	}
 
 	/**
@@ -185,6 +194,12 @@ public class ApiExceptionHandler {
 	}
 
 	record Violation(String path, String message) {
+	}
+
+	record CodedErrorEnvelope(CodedError error) {
+	}
+
+	record CodedError(String message, String code) {
 	}
 
 }
