@@ -7,12 +7,23 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fmatrestaurant.menu.api.ApiExceptionHandler.ErrorBody;
+import com.fmatrestaurant.menu.api.ApiExceptionHandler.ErrorEnvelope;
 import com.fmatrestaurant.menu.api.MenuApi;
+import com.fmatrestaurant.menu.application.service.PrintableMenuService;
 import com.fmatrestaurant.menu.api.controller.ImageController.ImageResponse;
 import com.fmatrestaurant.menu.api.dto.PageMeta;
 import com.fmatrestaurant.menu.application.service.CatalogViewService;
@@ -41,8 +52,56 @@ public class CatalogController {
 
 	private final CatalogViewService catalog;
 
-	public CatalogController(CatalogViewService catalog) {
+	private final PrintableMenuService printableMenu;
+
+	public CatalogController(CatalogViewService catalog, PrintableMenuService printableMenu) {
 		this.catalog = catalog;
+		this.printableMenu = printableMenu;
+	}
+
+	/**
+	 * The printable menu (getPrintableMenu), for whoever has "Imprimir carta". It is never stored and has no ETag:
+	 * this path is not in the ETag filter. {@code Accept} is checked here, before generating anything, and not with
+	 * {@code produces}: that would admit {@code application/pdf;q=0} and leave the 406 without its error body.
+	 */
+	@GetMapping("/printable")
+	public ResponseEntity<Object> printable(@RequestHeader HttpHeaders headers) {
+		if (!acceptsPdf(headers)) {
+			// With the Content-Type already set, the error is written even though Accept does not admit JSON.
+			return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).contentType(MediaType.APPLICATION_JSON)
+					.body(new ErrorEnvelope(new ErrorBody("The printable menu is only available as application/pdf.",
+							null)));
+		}
+		return ResponseEntity.ok()
+				.contentType(MediaType.APPLICATION_PDF)
+				.cacheControl(CacheControl.noStore())
+				.header(HttpHeaders.CONTENT_DISPOSITION,
+						ContentDisposition.attachment().filename("carta.pdf").build().toString())
+				.body(printableMenu.generate());
+	}
+
+	/** Whether the most specific range of {@code Accept} that includes PDF admits it; without ranges, any type. */
+	private static boolean acceptsPdf(HttpHeaders headers) {
+		List<MediaType> accepted;
+		try {
+			accepted = headers.getAccept();
+		} catch (InvalidMediaTypeException _) {
+			return false;
+		}
+		return accepted.isEmpty() || accepted.stream()
+				.filter(range -> range.includes(MediaType.APPLICATION_PDF)
+						&& range.getParameters().keySet().stream().allMatch("q"::equalsIgnoreCase))
+				.max(Comparator.comparingInt(CatalogController::specificity)
+						.thenComparingDouble(MediaType::getQualityValue))
+				.map(range -> range.getQualityValue() > 0)
+				.orElse(false);
+	}
+
+	private static int specificity(MediaType range) {
+		if (range.isWildcardType()) {
+			return 0;
+		}
+		return range.isWildcardSubtype() ? 1 : 2;
 	}
 
 	@GetMapping

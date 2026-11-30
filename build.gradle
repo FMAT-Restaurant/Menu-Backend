@@ -28,7 +28,13 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	// ImageIO del JDK no decodifica WebP; este plugin agrega el lector.
 	implementation 'com.twelvemonkeys.imageio:imageio-webp:3.15.3'
+	// Genera la carta imprimible en PDF.
+	implementation 'com.github.librepdf:openpdf:3.0.6'
+	implementation 'com.drewnoakes:metadata-extractor:2.19.0'
+	runtimeOnly 'com.github.librepdf:openpdf-fonts-extra:3.0.6'
 	runtimeOnly 'org.postgresql:postgresql'
+	// Extrae el texto y las imágenes del PDF en las pruebas.
+	testImplementation 'org.apache.pdfbox:pdfbox:3.0.8'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
