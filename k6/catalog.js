@@ -23,10 +23,9 @@ const ITEM = '2c21767f-0f9a-4e9f-adc7-2730556c1802';
 // PNG de 1x1 px: Menu exige imagen en entradas y ofertas.
 const PNG = encoding.b64decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
-// Menu exige un JWT con permissions (BE-13). Con el perfil local y sin MENU_JWT_PUBLIC_KEY no verifica la firma
-// (BE-12), así que bastan tokens sin firmar: el comodín de administrador para sembrar y solo «Ver catálogo» para
-// consultar, como quien consulta el catálogo. Con la verificación activa, pasa tokens firmados en TOKEN y
-// CATALOG_TOKEN (por ejemplo, de scripts/dev-token.mjs).
+// Menu exige un JWT con permissions (BE-13). No verifica la firma, confía en el Gateway (BE-12): bastan tokens sin firmar:
+// el comodín de administrador para sembrar y solo «Ver catálogo» para consultar, como quien consulta el catálogo.
+// TOKEN y CATALOG_TOKEN permiten usar tokens reales.
 const unsigned = (permissions) => [{ alg: 'none', typ: 'JWT' }, { sub: 'k6', permissions }]
   .map((part) => encoding.b64encode(JSON.stringify(part), 'rawurl')).join('.') + '.';
 const AUTH = { Authorization: `Bearer ${__ENV.TOKEN || unsigned(['*'])}` };

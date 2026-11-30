@@ -1,2 +1,0 @@
-# Configura en cada contexto de Spring de las pruebas la clave pública de TestTokens (BE-12).
-org.springframework.context.ApplicationContextInitializer=com.fmatrestaurant.menu.TestJwtKeyInitializer

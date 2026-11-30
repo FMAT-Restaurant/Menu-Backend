@@ -137,7 +137,6 @@ jobs:
       contents: read
     env:
       # Perfil `local`: Menu se consulta a sí mismo como Inventario (InventoryMockController) para sembrar ofertas.
-      # Sin MENU_JWT_PUBLIC_KEY, ese perfil no verifica la firma del JWT (BE-12) y k6 usa tokens sin firmar.
       POSTGRES_PASSWORD: perf
       SPRING_PROFILES_ACTIVE: local
       INVENTORY_BASE_URL: http://localhost:8080

@@ -42,6 +42,3 @@ out/
 
 # Credenciales personales del perfil local
 /src/main/resources/application-local.properties
-
-# Claves privadas de desarrollo para firmar JWT (scripts/dev-token.mjs)
-*.pem

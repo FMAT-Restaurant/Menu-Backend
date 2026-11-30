@@ -24,23 +24,18 @@ La tarea descarga el bundle de ese `ref`, falla si su `info.version` no coincide
 
 Cada operación exige los permisos de su `x-required-permission` en el contrato (RF-GEN-01). Se leen de la claim `permissions` del JWT de `Authorization: Bearer …`: un arreglo de strings `menu:<recurso>:<accion>`.
 
-### Verificación del JWT (BE-12)
+### Confianza en el Gateway (BE-12)
 
-Menu no autentica a nadie ni emite credenciales (RF-GEN-01.CA4): el token lo emite Auth-Backend y lo reenvía el API-Gateway, que es el validador principal. Como defensa en profundidad, Menu vuelve a verificarlo antes de leer `permissions`:
+**Decisión:** Menu no verifica el JWT; confía en el [API-Gateway](https://github.com/FMAT-Restaurant/API-Gateway). Antes de reenviar una solicitud protegida, el Gateway comprueba la firma (HS256), `exp`, `iss` y `aud`, y bloquea con `403` a quien tiene `mustChangePassword: true`. Menu solo decodifica el token para leer `permissions` (`UnverifiedJwtPermissions`) y autoriza cada operación. Así no necesita el secreto de firma.
 
-| Comprobación | Configuración | Por defecto |
-| ------------ | ------------- | ----------- |
-| Firma con la clave pública del emisor y solo con el algoritmo configurado (asimétrico: `RS256`, `ES256` o sus variantes 384/512 y `PS*`) | `MENU_JWT_PUBLIC_KEY` (PEM) o `MENU_JWT_PUBLIC_KEY_FILE`; `MENU_JWT_ALGORITHM` | `RS256` |
-| `exp` obligatorio (y `nbf` si viene), con tolerancia de reloj | `MENU_JWT_CLOCK_SKEW` | `60s` |
-| `iss` exactamente igual al emisor | `MENU_JWT_ISSUER` | `urn:fmat:restaurant:auth` |
-| `aud` contiene el identificador de Menu | `MENU_JWT_AUDIENCE` | `menu` |
+> [!WARNING]
+> **Menu debe desplegarse en una red aislada, accesible desde fuera solo a través del Gateway**, sin publicar su puerto. Quien llegue directamente a Menu puede fabricar un token con cualquier permiso, incluido `"*"`. Los demás componentes de esa red también pueden hacerlo, así que solo deben participar componentes de confianza. `compose.yaml` publica el puerto del API porque es solo para desarrollo local.
 
-- Se rechazan los tokens sin firmar (`alg: none`), los HMAC (`HS256`…) y los firmados con otra clave. Con HS256 Menu necesitaría el secreto, que también sirve para firmar, y no habría defensa en profundidad.
-- La clave pública es un PEM `BEGIN PUBLIC KEY` (SubjectPublicKeyInfo, el de `openssl pkey -pubout`). En una variable de entorno puede ir en una línea, con los saltos como `\n` o solo con el Base64 del cuerpo. RSA exige al menos 2048 bits; EC, la curva del algoritmo (P-256 para `ES256`).
-- **Sin clave pública el API no arranca**, igual que con una configuración inválida (algoritmo simétrico, clave que no corresponde al algoritmo, clave en línea y en archivo a la vez, `iss` o `aud` vacíos). La única excepción es el perfil `local` sin clave: lee los tokens **sin verificarlos** (`UnverifiedJwtPermissions`) y lo avisa en el log. Lo usan el desarrollo sin Docker y el job de rendimiento (k6).
-- Pendiente de coordinar (no bloquea, todo es configurable): hoy el Gateway valida con HS256 y no exige `aud`. Auth-Backend debe firmar con un algoritmo asimétrico y emitir `aud` con el identificador de Menu.
+Ni el Gateway ni Menu consultan la versión de sesión (`tv`): tras cerrar sesión, cambiar roles o desactivar a un usuario, un access token ya emitido conserva sus permisos en Menu hasta que expira (Auth-Backend los emite por 15 minutos).
 
-- **401** (`Unauthorized`): no hay credencial, no es un JWT, no pasa la verificación (firma, `exp`, `nbf`, `iss`, `aud`) o `permissions` no es un arreglo de strings.
+### Respuestas y reglas
+
+- **401** (`Unauthorized`): no hay credencial, no es un JWT, o `permissions` no es un arreglo de strings.
 - **403** (`Forbidden`): falta un permiso exigido. Se responde antes de la idempotencia y de cualquier escritura, así que no queda ningún efecto: ni datos ni `Idempotency-Key` ligada.
 - Un token **sin** `permissions` equivale a una lista vacía: 403, no 401.
 - **`"*"`** concede todos los permisos (administradores). El comodín no aparece en la ERS ni en el contrato.
@@ -60,7 +55,7 @@ Menu no autentica a nadie ni emite credenciales (RF-GEN-01.CA4): el token lo emi
 
 ### Implementación
 
-- `CredentialPermissions` (`application/security`) lee la credencial. `CredentialPermissionsConfiguration` elige la implementación: `VerifiedJwtPermissions` (Nimbus JOSE + JWT) si hay clave pública, o `UnverifiedJwtPermissions` solo en el perfil `local` sin clave.
+- `CredentialPermissions` (`application/security`) lee la credencial. `UnverifiedJwtPermissions` la decodifica sin verificarla (ver [Confianza en el Gateway](#confianza-en-el-gateway-be-12)).
 - `SecurityConfiguration` arma la cadena de Spring Security, que corre antes de `IdempotencyFilter`:
   - `BearerPermissionsFilter` carga los permisos;
   - `PermissionAuthorizationManager` decide con la tabla `OperationPermissions` y con `PatchPermissionRule`.
@@ -70,7 +65,7 @@ Menu no autentica a nadie ni emite credenciales (RF-GEN-01.CA4): el token lo emi
   - que cada handler tiene regla;
   - que con solo su permiso ninguna operación responde 403.
 - En las pruebas:
-  - `TestTokens` genera los JWT y los firma con RS256 con un par de claves generado al iniciar las pruebas; `TestJwtKeyInitializer` (registrado en `src/test/resources/META-INF/spring.factories`) inyecta su clave pública en cada contexto de Spring de las pruebas;
+  - `TestTokens` genera los JWT;
   - `TestSecurityConfiguration` envía TK-ADMIN por defecto en MockMvc;
   - `PermissionsApiIntegrationTest` no lo importa: cada solicitud lleva su propia credencial.
 

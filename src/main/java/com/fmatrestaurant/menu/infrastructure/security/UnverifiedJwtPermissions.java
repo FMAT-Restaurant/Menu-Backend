@@ -6,6 +6,7 @@ import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 
 import com.fmatrestaurant.menu.application.security.CredentialPermissions;
 import com.fmatrestaurant.menu.application.security.InvalidCredentialException;
@@ -15,10 +16,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads {@code permissions} from the payload of the JWT <strong>without verifying it</strong>. Only the
- * {@code local} profile uses it, and only when no public key is configured (development and the k6 job): see
- * {@link CredentialPermissionsConfiguration}. Everywhere else {@link VerifiedJwtPermissions} verifies the token.
+ * Reads {@code permissions} from the payload of the JWT <strong>without verifying its signature</strong>.
+ * Menu trusts the API Gateway, which verifies the token before forwarding the request (BE-12), so it must
+ * run in an isolated network, reachable from outside only through the Gateway.
  */
+@Component
 public class UnverifiedJwtPermissions implements CredentialPermissions {
 
 	private static final Logger LOG = LoggerFactory.getLogger(UnverifiedJwtPermissions.class);
@@ -26,7 +28,7 @@ public class UnverifiedJwtPermissions implements CredentialPermissions {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	public UnverifiedJwtPermissions() {
-		LOG.warn("Profile local without MENU_JWT_PUBLIC_KEY: JWTs are NOT verified. Use it only for development.");
+		LOG.warn("Menu does not verify JWTs, it trusts the API Gateway: expose it only through the Gateway.");
 	}
 
 	@Override

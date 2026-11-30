@@ -67,13 +67,6 @@ services:
       INVENTORY_AVAILABILITY_ROUTING_KEY: ${INVENTORY_AVAILABILITY_ROUTING_KEY:-inventory.source.availability.updated}
       MENU_CORS_ALLOWED_ORIGINS: ${MENU_CORS_ALLOWED_ORIGINS:-}
       MENU_CORS_ALLOW_LOCALHOST: ${MENU_CORS_ALLOW_LOCALHOST:-true}
-      # Verificación del JWT (BE-12). Sin clave pública el API no arranca, salvo con el perfil local.
-      MENU_JWT_PUBLIC_KEY: ${MENU_JWT_PUBLIC_KEY:-}
-      MENU_JWT_PUBLIC_KEY_FILE: ${MENU_JWT_PUBLIC_KEY_FILE:-}
-      MENU_JWT_ALGORITHM: ${MENU_JWT_ALGORITHM:-RS256}
-      MENU_JWT_ISSUER: ${MENU_JWT_ISSUER:-urn:fmat:restaurant:auth}
-      MENU_JWT_AUDIENCE: ${MENU_JWT_AUDIENCE:-menu}
-      MENU_JWT_CLOCK_SKEW: ${MENU_JWT_CLOCK_SKEW:-60s}
     ports:
       - "${API_PORT:-8080}:8080"
 networks:
