@@ -106,6 +106,17 @@ Así, un `If-None-Match` con un ETag anterior al cambio responde 200 con el valo
 - **Categorías:** se devuelven todas, sin paginar y en orden alfabético, también las vacías. `entryCount` cuenta solo las entradas `ACTIVE`, y `uncategorized.entryCount`, las entradas `ACTIVE` sin categorías.
 - **ETag:** ambas respuestas llevan un ETag calculado sobre el cuerpo. Por eso cambia también con `isAvailable`, y un `If-None-Match` vigente responde 304.
 
+## Carta imprimible
+
+`GET /menu/catalog/printable` entrega la carta en PDF a quien tiene «Imprimir carta» (`menu:catalog:print`), conforme a RF-CONS-06 a RF-CONS-08.
+
+- El PDF se genera en cada solicitud y se entrega con `Cache-Control: no-store`, `Content-Disposition` y sin ETag. Si `Accept` rechaza `application/pdf`, la API devuelve 406 con el sobre de error.
+- La carta refleja una sola lectura del catálogo con aislamiento `REPEATABLE READ`.
+- **Orden alfabético** según las reglas del español de México.
+- **Imágenes** incrustadas como JPEG de hasta 480 px por lado, con la orientación EXIF aplicada y fondo blanco para las zonas transparentes.
+- El encabezado usa `menu.printable.name` (`Menú`), `menu.printable.currency` (`MXN`, provisional por OPEN-001) y `menu.printable.zone` (`America/Merida`).
+- El PDF incrusta Liberation Sans. La cobertura de la fuente excluye los caracteres CJK y la mayoría de los emoji.
+
 ## Versionado
 
 Todas las rutas de Menu viven bajo `/api/{version}` (hoy `/api/v1`). Usa el versionado nativo de Spring Framework 7: la versión es el segundo segmento del path, es obligatoria bajo `/api` y una versión que ningún controlador declare (`/api/v2/...`) responde `400` con el sobre de error.

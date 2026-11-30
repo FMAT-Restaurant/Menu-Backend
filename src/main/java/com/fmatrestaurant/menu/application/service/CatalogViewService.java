@@ -82,13 +82,8 @@ public class CatalogViewService {
 	 */
 	public CatalogPage page(String q, String categoryId, int page, int pageSize) {
 		Page<CatalogEntry> entries = entryService.list(q, categoryId, EntryStatus.ACTIVE, page, pageSize);
-		List<UUID> ids = entries.getContent().stream().map(CatalogEntry::getId).toList();
-		Map<UUID, List<CatalogOffer>> offersByEntry = new HashMap<>();
-		List<CatalogOffer> active = ids.isEmpty() ? List.of()
-				: offerRepository.findByEntryIdIn(ids).stream()
-						.filter(offer -> offer.getStatus() == OfferStatus.ACTIVE).sorted(BY_TAG).toList();
-		active.forEach(offer -> offersByEntry.computeIfAbsent(offer.getEntry().getId(), _ -> new ArrayList<>())
-				.add(offer));
+		List<CatalogOffer> active = activeOffers(entries.getContent());
+		Map<UUID, List<CatalogOffer>> offersByEntry = byEntry(active);
 		Map<UUID, OfferAvailability> offerAvailability = availability.offers(active);
 		List<CatalogEntryView> views = entries.getContent().stream().map(entry -> {
 			List<CatalogOfferView> offers = offersByEntry.getOrDefault(entry.getId(), List.of()).stream()
@@ -97,6 +92,38 @@ public class CatalogViewService {
 			return new CatalogEntryView(entry, available, offers);
 		}).toList();
 		return new CatalogPage(entries, views);
+	}
+
+	/** An ACTIVE entry with its ACTIVE offers, without availability. */
+	public record ActiveEntry(CatalogEntry entry, List<CatalogOffer> offers) {
+	}
+
+	/**
+	 * Every ACTIVE entry of the menu that has at least one ACTIVE offer, with only those offers, in no particular
+	 * order. It reads neither availability nor compositions, except what the status of an offer itself needs.
+	 */
+	public List<ActiveEntry> sellableEntries() {
+		List<CatalogEntry> entries = entryRepository.findAll(
+				CatalogEntryRepository.search(CategoryService.DEFAULT_MENU_ID, null, null, false, EntryStatus.ACTIVE));
+		Map<UUID, List<CatalogOffer>> offersByEntry = byEntry(activeOffers(entries));
+		return entries.stream().filter(entry -> offersByEntry.containsKey(entry.getId()))
+				.map(entry -> new ActiveEntry(entry, offersByEntry.get(entry.getId()))).toList();
+	}
+
+	/** The ACTIVE offers of the entries, in alphabetical order by presentation tag. */
+	private List<CatalogOffer> activeOffers(List<CatalogEntry> entries) {
+		if (entries.isEmpty()) {
+			return List.of();
+		}
+		return offerRepository.findByEntryIdIn(entries.stream().map(CatalogEntry::getId).toList()).stream()
+				.filter(offer -> offer.getStatus() == OfferStatus.ACTIVE).sorted(BY_TAG).toList();
+	}
+
+	private static Map<UUID, List<CatalogOffer>> byEntry(List<CatalogOffer> offers) {
+		Map<UUID, List<CatalogOffer>> offersByEntry = new HashMap<>();
+		offers.forEach(offer -> offersByEntry.computeIfAbsent(offer.getEntry().getId(), _ -> new ArrayList<>())
+				.add(offer));
+		return offersByEntry;
 	}
 
 	/** Also the categories that classify no entry (RF-CONS-01.CA4); entryCount only counts ACTIVE entries. */
