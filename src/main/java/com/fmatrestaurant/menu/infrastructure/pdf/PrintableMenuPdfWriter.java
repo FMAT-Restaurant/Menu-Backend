@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component;
 
 import com.drew.imaging.ImageMetadataReader;
 import com.drew.imaging.ImageProcessingException;
+import com.drew.metadata.exif.ExifDirectoryBase;
 import com.drew.metadata.exif.ExifIFD0Directory;
 
 /**
@@ -218,7 +219,7 @@ public class PrintableMenuPdfWriter {
 		try {
 			ExifIFD0Directory exif = ImageMetadataReader.readMetadata(new ByteArrayInputStream(file), file.length)
 					.getFirstDirectoryOfType(ExifIFD0Directory.class);
-			Integer orientation = exif == null ? null : exif.getInteger(ExifIFD0Directory.TAG_ORIENTATION);
+			Integer orientation = exif == null ? null : exif.getInteger(ExifDirectoryBase.TAG_ORIENTATION);
 			return orientation == null ? 1 : orientation;
 		} catch (ImageProcessingException | IOException _) {
 			// The file already decoded successfully. Optional metadata does not prevent embedding it.
@@ -226,7 +227,7 @@ public class PrintableMenuPdfWriter {
 		}
 	}
 
-	private static AffineTransform orientationTransform(int orientation, int width, int height) {
+	private static AffineTransform orientationTransform(int orientation, double width, double height) {
 		return switch (orientation) {
 			case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
 			case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
