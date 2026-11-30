@@ -24,8 +24,16 @@ La tarea descarga el bundle de ese `ref`, falla si su `info.version` no coincide
 
 Cada operación exige los permisos de su `x-required-permission` en el contrato (RF-GEN-01). Se leen de la claim `permissions` del JWT de `Authorization: Bearer …`: un arreglo de strings `menu:<recurso>:<accion>`.
 
+### Confianza en el Gateway (BE-12)
+
+**Decisión:** Menu no verifica el JWT; confía en el [API-Gateway](https://github.com/FMAT-Restaurant/API-Gateway). Antes de reenviar una solicitud protegida, el Gateway comprueba la firma (HS256), `exp`, `iss` y `aud`, y bloquea con `403` a quien tiene `mustChangePassword: true`. Menu solo decodifica el token para leer `permissions` (`UnverifiedJwtPermissions`) y autoriza cada operación. Así no necesita el secreto de firma.
+
 > [!WARNING]
-> Hasta BE-12 (#63), Menu decodifica el JWT **sin verificar su firma** (`UnverifiedJwtPermissions`). No debe desplegarse expuesto sin el Gateway delante.
+> **Menu debe desplegarse en una red aislada, accesible desde fuera solo a través del Gateway**, sin publicar su puerto. Quien llegue directamente a Menu puede fabricar un token con cualquier permiso, incluido `"*"`. Los demás componentes de esa red también pueden hacerlo, así que solo deben participar componentes de confianza. `compose.yaml` publica el puerto del API porque es solo para desarrollo local.
+
+Ni el Gateway ni Menu consultan la versión de sesión (`tv`): tras cerrar sesión, cambiar roles o desactivar a un usuario, un access token ya emitido conserva sus permisos en Menu hasta que expira (Auth-Backend los emite por 15 minutos).
+
+### Respuestas y reglas
 
 - **401** (`Unauthorized`): no hay credencial, no es un JWT, o `permissions` no es un arreglo de strings.
 - **403** (`Forbidden`): falta un permiso exigido. Se responde antes de la idempotencia y de cualquier escritura, así que no queda ningún efecto: ni datos ni `Idempotency-Key` ligada.
@@ -47,7 +55,7 @@ Cada operación exige los permisos de su `x-required-permission` en el contrato 
 
 ### Implementación
 
-- `CredentialPermissions` (`application/security`) lee la credencial. BE-12 sustituirá `UnverifiedJwtPermissions` por una versión que verifique la firma.
+- `CredentialPermissions` (`application/security`) lee la credencial. `UnverifiedJwtPermissions` la decodifica sin verificarla (ver [Confianza en el Gateway](#confianza-en-el-gateway-be-12)).
 - `SecurityConfiguration` arma la cadena de Spring Security, que corre antes de `IdempotencyFilter`:
   - `BearerPermissionsFilter` carga los permisos;
   - `PermissionAuthorizationManager` decide con la tabla `OperationPermissions` y con `PatchPermissionRule`.

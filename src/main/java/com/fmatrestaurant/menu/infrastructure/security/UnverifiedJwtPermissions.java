@@ -17,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads {@code permissions} from the payload of the JWT <strong>without verifying its signature</strong>.
- * Until BE-12 replaces it with a verifying implementation, Menu must not be exposed without the Gateway in
- * front of it.
+ * Menu trusts the API Gateway, which verifies the token before forwarding the request (BE-12), so it must
+ * run in an isolated network, reachable from outside only through the Gateway.
  */
 @Component
 public class UnverifiedJwtPermissions implements CredentialPermissions {
@@ -28,7 +28,7 @@ public class UnverifiedJwtPermissions implements CredentialPermissions {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	public UnverifiedJwtPermissions() {
-		LOG.warn("JWT signatures are NOT verified (BE-12 pending): do not expose Menu without the Gateway.");
+		LOG.warn("Menu does not verify JWTs, it trusts the API Gateway: expose it only through the Gateway.");
 	}
 
 	@Override

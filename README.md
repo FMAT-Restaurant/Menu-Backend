@@ -31,7 +31,7 @@ Esto levanta el API, PostgreSQL y RabbitMQ; el API espera a que ambos estén san
 - API: <http://localhost:8080>
 - Contrato OpenAPI: <http://localhost:8080/openapi.yaml>
 
-Todas las operaciones de `/api/v1/menu` exigen un JWT Bearer con la claim `permissions` (ver [Permisos](docs/api.md#permisos)). Mientras Menu no verifique la firma (BE-12), en local sirve este token sin firmar con el comodín de administrador:
+Todas las operaciones de `/api/v1/menu` exigen un JWT Bearer con la claim `permissions` (ver [Permisos](docs/api.md#permisos)). Menu **no verifica** el token: confía en el API Gateway, así que fuera de desarrollo debe ejecutarse en una red aislada, accesible solo a través de él (ver [Confianza en el Gateway](docs/api.md#confianza-en-el-gateway-be-12)). Por eso en local sirve este token sin firmar con el comodín de administrador:
 
 ```bash
 curl -H "Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJrNiIsInBlcm1pc3Npb25zIjpbIioiXX0." http://localhost:8080/api/v1/menu/categories

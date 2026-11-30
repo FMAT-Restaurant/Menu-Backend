@@ -23,7 +23,7 @@ const ITEM = '2c21767f-0f9a-4e9f-adc7-2730556c1802';
 // PNG de 1x1 px: Menu exige imagen en entradas y ofertas.
 const PNG = encoding.b64decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
-// Menu exige un JWT con permissions (BE-13). Mientras no verifique la firma (BE-12), bastan tokens sin firmar:
+// Menu exige un JWT con permissions (BE-13). No verifica la firma, confía en el Gateway (BE-12): bastan tokens sin firmar:
 // el comodín de administrador para sembrar y solo «Ver catálogo» para consultar, como quien consulta el catálogo.
 // TOKEN y CATALOG_TOKEN permiten usar tokens reales.
 const unsigned = (permissions) => [{ alg: 'none', typ: 'JWT' }, { sub: 'k6', permissions }]

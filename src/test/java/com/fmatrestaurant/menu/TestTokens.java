@@ -8,7 +8,7 @@ import java.util.stream.Collectors;
 
 /**
  * Test JWTs ({@code alg: none}, empty signature) with the {@code permissions} each test asks for. Menu does
- * not verify signatures until BE-12, so these are enough to exercise authorization.
+ * not verify them, it trusts the API Gateway (BE-12), so these are enough to exercise authorization.
  */
 public final class TestTokens {
 

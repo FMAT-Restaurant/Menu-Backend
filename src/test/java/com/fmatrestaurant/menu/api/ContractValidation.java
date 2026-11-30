@@ -17,8 +17,8 @@ import com.atlassian.oai.validator.report.ValidationReport;
 
 /**
  * Validates the responses of the integration tests against the served contract ({@code static/openapi.yaml}).
- * Only the response is checked: the tests send invalid requests on purpose, and authentication is not
- * implemented yet (BE-12, BE-13).
+ * Only the response is checked: the tests send invalid requests on purpose, and authentication is the job of
+ * the API Gateway (BE-12).
  *
  * <pre>
  * mockMvc.perform(get("/api/v1/menu/categories")).andExpect(conformsToContract());
