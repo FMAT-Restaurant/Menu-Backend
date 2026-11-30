@@ -17,6 +17,7 @@ import com.fmatrestaurant.menu.application.dto.Pages;
 import com.fmatrestaurant.menu.application.exception.CatalogEntryNotFoundException;
 import com.fmatrestaurant.menu.application.exception.CatalogOfferNotFoundException;
 import com.fmatrestaurant.menu.application.exception.DeletionNotAllowedException;
+import com.fmatrestaurant.menu.application.exception.ImageAlreadyAssociatedException;
 import com.fmatrestaurant.menu.application.exception.StaleCatalogOfferException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -33,6 +34,7 @@ import com.fmatrestaurant.menu.domain.model.CatalogEntry;
 import com.fmatrestaurant.menu.domain.model.CatalogOffer;
 import com.fmatrestaurant.menu.domain.model.CompositionSlot;
 import com.fmatrestaurant.menu.domain.model.EntryStatus;
+import com.fmatrestaurant.menu.domain.model.ImageOwnerType;
 import com.fmatrestaurant.menu.domain.exception.ArchivedEntryException;
 import com.fmatrestaurant.menu.domain.exception.InvalidFieldException;
 import com.fmatrestaurant.menu.domain.model.InventoryItem;
@@ -89,6 +91,7 @@ public class CatalogOfferService {
 	 * @throws CatalogEntryNotFoundException                      if the entry does not exist
 	 * @throws InvalidFieldException                              if a field is not defined by the contract, a value is missing or invalid,
 	 *                                                            the image or an inventory item does not exist, or the composition is empty
+	 * @throws ImageAlreadyAssociatedException                    if the image already has an owner
 	 * @throws org.springframework.web.client.RestClientException if Inventory cannot confirm the articles
 	 */
 	@Transactional
@@ -111,6 +114,7 @@ public class CatalogOfferService {
 				slots(List.of(), slots, true, new HashMap<>()));
 		try {
 			offerRepository.saveAndFlush(offer);
+			claimImage(imageId, offer.getId());
 			offerRepository.recordRevision(offer);
 			InventoryOptionEvents.publishChanges(eventPublisher, Map.of(),
 					InventoryOptionEvents.snapshot(offer.getSlots()));
@@ -206,7 +210,7 @@ public class CatalogOfferService {
 	}
 
 	/**
-	 * Deletes an inactive offer, with its slots and options. Only INACTIVE offers can be deleted, so the
+	 * Deletes an inactive offer, with its slots, options and image (RF-IMG-04.CA3). Only INACTIVE offers can be deleted, so the
 	 * deletion never changes which offers of the entry are ACTIVE, even when it is the last offer of an
 	 * ACTIVE entry (RF-COMP-11.CA3).
 	 *
@@ -217,6 +221,8 @@ public class CatalogOfferService {
 	 */
 	@Transactional
 	public void delete(UUID id, long expectedVersion) {
+		// The image before the offer: the same order as the deletion of its entry.
+		imageRepository.lockOfOffer(id);
 		CatalogOffer offer = offerRepository.findForDeletionById(id)
 				.orElseThrow(() -> new CatalogOfferNotFoundException(id));
 		long currentVersion = offer.getVersion() == null ? 0 : offer.getVersion();
@@ -229,6 +235,7 @@ public class CatalogOfferService {
 		var stockBefore = InventoryOptionEvents.snapshot(offer.getSlots());
 		offerRepository.delete(offer);
 		offerRepository.flush();
+		imageRepository.deleteOwnedBy(ImageOwnerType.OFFER, List.of(id));
 		InventoryOptionEvents.publishChanges(eventPublisher, stockBefore, Map.of());
 	}
 
@@ -424,7 +431,7 @@ public class CatalogOfferService {
 				() -> new InvalidFieldException("/inventoryItemId", "The inventory item " + key + " does not exist")));
 	}
 
-	/** {@code null} when the image was not sent. */
+	/** {@code null} when the image was not sent; otherwise checked to exist and to have no owner. */
 	private UUID existingImage(UUID imageId) {
 		if (imageId == null) {
 			return null;
@@ -432,7 +439,17 @@ public class CatalogOfferService {
 		if (!imageRepository.existsById(imageId)) {
 			throw new InvalidFieldException("/imageId", "The image " + imageId + " does not exist");
 		}
+		if (imageRepository.existsByIdAndOwnerIdIsNotNull(imageId)) {
+			throw new ImageAlreadyAssociatedException(imageId);
+		}
 		return imageId;
+	}
+
+	/** Assigns the owner once it has an id; it fails if a concurrent request claimed the image first. */
+	private void claimImage(UUID imageId, UUID offerId) {
+		if (imageRepository.claim(imageId, ImageOwnerType.OFFER, offerId) == 0) {
+			throw new ImageAlreadyAssociatedException(imageId);
+		}
 	}
 
 	/**

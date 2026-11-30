@@ -32,6 +32,7 @@ import com.fmatrestaurant.menu.application.exception.CatalogEntryNotFoundExcepti
 import com.fmatrestaurant.menu.application.exception.CatalogOfferNotFoundException;
 import com.fmatrestaurant.menu.application.exception.CategoryNotFoundException;
 import com.fmatrestaurant.menu.application.exception.DeletionNotAllowedException;
+import com.fmatrestaurant.menu.application.exception.ImageAlreadyAssociatedException;
 import com.fmatrestaurant.menu.application.exception.ImageNotFoundException;
 import com.fmatrestaurant.menu.application.exception.ImageOwnerArchivedException;
 import com.fmatrestaurant.menu.application.exception.RecipeInUseException;
@@ -148,7 +149,8 @@ public class ApiExceptionHandler {
 	}
 
 	/** The current state does not allow the deletion or the change; still without a domain error code. */
-	@ExceptionHandler({ DeletionNotAllowedException.class, ArchivedEntryException.class })
+	@ExceptionHandler({ DeletionNotAllowedException.class, ArchivedEntryException.class,
+			ImageAlreadyAssociatedException.class })
 	ResponseEntity<ErrorEnvelope> notAllowedInCurrentState(RuntimeException e) {
 		return error(HttpStatus.CONFLICT, e.getMessage());
 	}

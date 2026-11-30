@@ -589,7 +589,7 @@ class CatalogViewApiIntegrationTest {
 		String json = mockMvc.perform(post(ENTRIES).header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"brandName\": \"" + name + "\", \"description\": \"" + description + "\", \"imageId\": \""
-						+ imageId + "\", \"categoryIds\": [" + ids + "]}"))
+						+ newImage() + "\", \"categoryIds\": [" + ids + "]}"))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		return JsonPath.read(json, "$.data.id");
 	}
@@ -636,10 +636,16 @@ class CatalogViewApiIntegrationTest {
 	private String offer(String entry, String tag, String price, String... slots) throws Exception {
 		String json = mockMvc.perform(post(ENTRIES + "/" + entry + "/offers").header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"presentationTag\": \"" + tag + "\", \"basePrice\": " + price + ", \"imageId\": \"" + imageId
+				.content("{\"presentationTag\": \"" + tag + "\", \"basePrice\": " + price + ", \"imageId\": \"" + newImage()
 						+ "\", \"composition\": {\"slots\": [" + String.join(", ", slots) + "]}}"))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		return JsonPath.read(json, "$.data.id");
+	}
+
+	/** A copy of the fixture without owner: each entry and offer needs its own image. */
+	private UUID newImage() {
+		return imageRepository.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow()))
+				.getId();
 	}
 
 	private String activeOffer(String entry, String tag, String... slots) throws Exception {

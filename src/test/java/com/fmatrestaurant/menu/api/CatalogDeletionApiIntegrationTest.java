@@ -406,7 +406,13 @@ class CatalogDeletionApiIntegrationTest {
 				  {"name": "Side", "quantity": 1, "options": [
 				    {"displayName": "Fries", "sourceType": "INVENTORY_ITEM", "inventoryItemId": "%s",
 				     "quantity": 200}]}]}}
-				""".formatted(imageId, POTATOES.id());
+				""".formatted(newImage(), POTATOES.id());
+	}
+
+	/** A copy of the fixture without owner: each offer needs its own image. */
+	private UUID newImage() {
+		return imageRepository.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow()))
+				.getId();
 	}
 
 	private static byte[] png() throws IOException {

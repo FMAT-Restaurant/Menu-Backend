@@ -116,6 +116,16 @@ La imagen y las entradas que la usan quedan bloqueadas durante el reemplazo. Sol
 
 La URL inicial termina en `/{imageId}/file`. Tras el primer reemplazo termina en `/{imageId}/file?v=<versión>`. `thumbnailUrl` apunta al mismo archivo. Antes de iniciar esta versión con una base de datos existente, ejecute [`sql/image-version.sql`](sql/image-version.sql).
 
+### Pertenencia y eliminación
+
+Una imagen pertenece a una sola entrada u oferta (RF-IMG-04.CA1). Se carga sin propietario y se lo asigna la entrada u oferta que se crea con ella.
+
+- `POST /menu/entries` y `POST /menu/entries/{entryId}/offers` responden `409` si la imagen ya tiene propietario. Entre solicitudes concurrentes solo una confirma la asociación.
+- Eliminar una oferta elimina su imagen. Eliminar una entrada archivada elimina su imagen y las de sus ofertas (RF-IMG-04.CA3, RF-ENT-07.CA3). Se borra el registro con el archivo, así que `getMenuImage` y la URL pública responden `404`.
+- Las revisiones publicadas de una oferta conservan el `imageId` después de que se borra el archivo.
+
+BE-18 pospone la incorporación de `error.code` en estos conflictos de asociación.
+
 ## Catálogo visible
 
 `GET /menu/catalog` y `GET /menu/catalog/categories` presentan el catálogo a quien tiene «Ver catálogo» (`menu:catalog:read`), conforme a RF-CONS-01 a RF-CONS-03.
@@ -222,3 +232,4 @@ No hay herramienta de migraciones: Hibernate (`ddl-auto=update`, solo desarrollo
 | [`sql/recipe-deletion.sql`](sql/recipe-deletion.sql) | Agrega `recipe.deleted` para la baja lógica de recetas |
 | [`sql/source-availability.sql`](sql/source-availability.sql) | Agrega `slot_option.source_available` y la tabla `processed_event` para la disponibilidad que comunica Inventario |
 | [`sql/image-version.sql`](sql/image-version.sql) | Agrega `image.version` para el reemplazo del archivo de una imagen (ETag y URL) |
+| [`sql/image-owner.sql`](sql/image-owner.sql) | Agrega `image.owner_type` e `image.owner_id` y asigna cada imagen a la entrada u oferta que la usa. Si una imagen está en más de un recurso, falla sin cambios y lista los casos. Ejecutar después de `image-version.sql` |

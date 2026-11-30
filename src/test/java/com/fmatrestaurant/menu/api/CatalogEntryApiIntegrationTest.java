@@ -400,7 +400,7 @@ class CatalogEntryApiIntegrationTest {
 	void listFiltersAndPaginatesForAdministration() throws Exception {
 		create("Hawaiian burger", burgers);
 		create("Lemonade", drinks);
-		createEntry(body("Mystery", imageId).replace("Tasty", "Secret recipe")).andExpect(status().isCreated());
+		createEntry(body("Mystery", freeImage()).replace("Tasty", "Secret recipe")).andExpect(status().isCreated());
 		String archived = create("Old burger", burgers);
 		changeStatus(archived, 0, "ARCHIVED").andExpect(status().isOk());
 
@@ -449,10 +449,15 @@ class CatalogEntryApiIntegrationTest {
 	}
 
 	private String create(String brandName, UUID category) throws Exception {
-		String response = createEntry(body(brandName, imageId, category))
+		String response = createEntry(body(brandName, freeImage(), category))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		return JsonPath.read(response, "$.data.id");
+	}
+
+	/** The fixture image while no entry owns it; afterwards, a new upload, because each entry needs its own. */
+	private UUID freeImage() throws Exception {
+		return imageRepository.existsByIdAndOwnerIdIsNotNull(imageId) ? upload(png(20, 20)) : imageId;
 	}
 
 	private ResultActions createEntry(String json) throws Exception {

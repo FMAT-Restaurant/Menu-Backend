@@ -286,9 +286,12 @@ class InventoryAvailabilityIntegrationTest {
 
 	/** Creates an offer with a single option and returns the id of that option. */
 	private UUID createOffer(String option) throws Exception {
+		// Each offer needs its own image: a copy of the fixture without owner.
+		UUID offerImage = imageRepository
+				.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow())).getId();
 		String json = mockMvc.perform(post("/api/v1/menu/entries/" + entryId + "/offers")
 				.header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
-				.content("{\"presentationTag\": \"Individual\", \"basePrice\": 180, \"imageId\": \"" + imageId
+				.content("{\"presentationTag\": \"Individual\", \"basePrice\": 180, \"imageId\": \"" + offerImage
 						+ "\", \"composition\": {\"slots\": [{\"name\": \"Main\", \"quantity\": 1, \"options\": ["
 						+ option + "]}]}}"))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
