@@ -44,7 +44,7 @@ dependencies {
 	// ImageIO no escribe WebP; solo para generar los archivos de prueba (ImageFixtures).
 	testImplementation 'com.github.usefulness:webp-imageio:0.10.2'
 	// Valida en las pruebas las respuestas HTTP contra el contrato servido (static/openapi.yaml).
-	testImplementation 'com.atlassian.oai:swagger-request-validator-mockmvc:2.44.9'
+	testImplementation 'com.atlassian.oai:swagger-request-validator-mockmvc:3.0.0'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
