@@ -133,14 +133,14 @@ class OperationPermissionsContractTest {
 	/** Bodies are minimal: authorization runs before validation, so any answer but 401 or 403 is enough. */
 	private int perform(ContractOperation operation, String permission, String token) throws Exception {
 		String path = ApiVersioning.BASE + concrete(operation.path());
-		boolean replacesImage = operation.method() == HttpMethod.PUT
-				&& operation.path().equals("/menu/media/images/{imageId}");
-		AbstractMockHttpServletRequestBuilder<?> request = replacesImage ? multipart(HttpMethod.PUT, path)
+		boolean imageWrite = (operation.method() == HttpMethod.POST && operation.path().equals("/menu/media/images"))
+				|| (operation.method() == HttpMethod.PUT && operation.path().equals("/menu/media/images/{imageId}"));
+		AbstractMockHttpServletRequestBuilder<?> request = imageWrite ? multipart(operation.method(), path)
 				: request(operation.method(), path);
 		request.header(HttpHeaders.AUTHORIZATION, bearer(token))
 				.header("Idempotency-Key", UUID.randomUUID())
 				.header(HttpHeaders.IF_MATCH, "\"rev-0\"");
-		if (operation.method() == HttpMethod.POST || operation.method() == HttpMethod.PATCH) {
+		if (!imageWrite && (operation.method() == HttpMethod.POST || operation.method() == HttpMethod.PATCH)) {
 			String body = permission.endsWith(":status") ? "{\"status\":\"ACTIVE\"}" : "{\"name\":\"x\"}";
 			request.contentType(MediaType.APPLICATION_JSON).content(body);
 		}
