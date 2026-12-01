@@ -7,7 +7,7 @@ El contrato servido está en [`src/main/resources/static/openapi.yaml`](../src/m
 La versión del contrato se fija en [`gradle.properties`](../gradle.properties):
 
 - `menu.contract.version` indica el `info.version` esperado, actualmente `8.0.2`.
-- `menu.contract.ref` identifica el tag o commit del que se descarga el bundle. [Bundle 8.0.2 en Menu-Documentation](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/a39a960ec81c9ccdc7539cc2defdb9de69fd63ca/docs/apis/menu/dist/openapi.yaml)
+- `menu.contract.ref` identifica el tag o commit del que se descarga el bundle. [Bundle 8.0.2 en Menu-Documentation](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/0e9ca776825874555d899e7367451c6037b41227/docs/apis/menu/dist/openapi.yaml)
 
 ```bash
 ./gradlew syncOpenApi
