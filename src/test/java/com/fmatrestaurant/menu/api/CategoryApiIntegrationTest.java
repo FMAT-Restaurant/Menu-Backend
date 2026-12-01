@@ -1,5 +1,6 @@
 package com.fmatrestaurant.menu.api;
 
+import static com.fmatrestaurant.menu.api.ContractValidation.conformsToContract;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,14 +86,16 @@ class CategoryApiIntegrationTest {
 				.andExpect(jsonPath("$.data.name").value("Desserts"))
 				.andExpect(jsonPath("$.data.description").value("Sweet things"))
 				.andExpect(jsonPath("$.data.entryCount").value(0))
-				.andExpect(jsonPath("$.data.version").value(0))
+				.andExpect(jsonPath("$.data.version").doesNotHaveJsonPath())
+				.andExpect(conformsToContract())
 				.andReturn().getResponse().getContentAsString();
 		String id = JsonPath.read(response, "$.data.id");
 
 		String collectionEtag = mockMvc.perform(get(CATEGORIES))
 				.andExpect(status().isOk())
 				.andExpect(header().exists(HttpHeaders.ETAG))
-				.andExpect(jsonPath("$.data[0].version").value(0))
+				.andExpect(jsonPath("$.data[0].version").doesNotHaveJsonPath())
+				.andExpect(conformsToContract())
 				.andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 		assertNotNull(collectionEtag, "ETag header is missing from GET response");
 		mockMvc.perform(get(CATEGORIES).header(HttpHeaders.IF_NONE_MATCH, collectionEtag))
@@ -110,7 +113,8 @@ class CategoryApiIntegrationTest {
 				.andExpect(header().string(HttpHeaders.ETAG, "\"rev-1\""))
 				.andExpect(jsonPath("$.data.name").value("Cold desserts"))
 				.andExpect(jsonPath("$.data.description").value("Sweet things"))
-				.andExpect(jsonPath("$.data.version").value(1));
+				.andExpect(jsonPath("$.data.version").doesNotHaveJsonPath())
+				.andExpect(conformsToContract());
 
 		mockMvc.perform(patch(CATEGORIES + "/" + id).header(HttpHeaders.IF_MATCH, "\"rev-1\"")
 				.contentType(MediaType.APPLICATION_JSON).content("{\"description\":\"\"}"))
@@ -127,7 +131,7 @@ class CategoryApiIntegrationTest {
 				.andExpect(status().isPreconditionFailed());
 		mockMvc.perform(get(CATEGORIES))
 				.andExpect(jsonPath("$.data[0].name").value("Cold desserts"))
-				.andExpect(jsonPath("$.data[0].version").value(2))
+				.andExpect(jsonPath("$.data[0].version").doesNotHaveJsonPath())
 				.andExpect(jsonPath("$.data[0].description").doesNotExist());
 	}
 
@@ -143,7 +147,8 @@ class CategoryApiIntegrationTest {
 				.andExpect(jsonPath("$.data.id").value(beverages.getId().toString()))
 				.andExpect(jsonPath("$.data.name").value("Beverages"))
 				.andExpect(jsonPath("$.data.entryCount").value(1))
-				.andExpect(jsonPath("$.data.version").value(0));
+				.andExpect(jsonPath("$.data.version").doesNotHaveJsonPath())
+				.andExpect(conformsToContract());
 		mockMvc.perform(get(CATEGORIES + "/" + foreign.getId())).andExpect(status().isNotFound());
 		mockMvc.perform(get(CATEGORIES + "/" + UUID.randomUUID())).andExpect(status().isNotFound());
 	}
@@ -290,7 +295,7 @@ class CategoryApiIntegrationTest {
 		mockMvc.perform(get(CATEGORIES))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[0].name").value("First"))
-				.andExpect(jsonPath("$.data[0].version").value(1));
+				.andExpect(jsonPath("$.data[0].version").doesNotHaveJsonPath());
 	}
 
 }

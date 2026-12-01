@@ -35,7 +35,7 @@ import io.swagger.v3.parser.OpenAPIV3Parser;
 @AutoConfigureMockMvc
 class OpenApiSpecTest {
 
-	private static final String CONTRACT_VERSION = "8.0.1";
+	private static final String CONTRACT_VERSION = "8.0.2";
 
 	/**
 	 * Operations of the contract that are not implemented yet. Each Feature ticket removes its own when it

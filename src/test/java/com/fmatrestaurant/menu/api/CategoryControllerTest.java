@@ -28,7 +28,6 @@ class CategoryControllerTest {
 		ResponseEntity<DataResponse<CategoryController.CategoryItem>> response = new CategoryController(service).get(ID);
 
 		assertEquals("\"rev-0\"", response.getHeaders().getETag());
-		assertEquals(0, response.getBody().data().version());
 	}
 
 }

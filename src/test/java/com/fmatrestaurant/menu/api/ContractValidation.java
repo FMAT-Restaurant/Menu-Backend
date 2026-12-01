@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
+import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
@@ -18,7 +20,12 @@ import com.atlassian.oai.validator.report.LevelResolver;
 import com.atlassian.oai.validator.report.SimpleValidationReportFormat;
 import com.atlassian.oai.validator.report.ValidationReport;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import com.fmatrestaurant.menu.application.exception.DeletionNotAllowedException;
+import com.fmatrestaurant.menu.application.exception.ImageAlreadyAssociatedException;
+import com.fmatrestaurant.menu.application.exception.RecipeInUseException;
+import com.fmatrestaurant.menu.domain.exception.ArchivedEntryException;
 
 /**
  * Validates the responses of the integration tests against the served contract ({@code static/openapi.yaml}).
@@ -34,6 +41,10 @@ public final class ContractValidation {
 	/** The contract paths are relative to its server URL. */
 	private static final String BASE_PATH = "/api/v1";
 
+	private static final Pattern IMAGE_FILE = Pattern.compile(BASE_PATH + "/menu/media/images/[^/]+/file");
+
+	private static final Pattern ENTRY_OFFERS = Pattern.compile(BASE_PATH + "/menu/entries/[^/]+/offers");
+
 	private static final OpenApiInteractionValidator VALIDATOR = validator(LevelResolver.create().build());
 
 	/**
@@ -47,6 +58,9 @@ public final class ContractValidation {
 	private static final OpenApiInteractionValidator UNCODED_CONFLICT_VALIDATOR =
 			validator(contractWithOptionalDomainCode(), LevelResolver.create().build());
 
+	private static final OpenApiInteractionValidator OFFER_CREATION_VALIDATOR =
+			validator(contractWithOpenOfferCreationStatus(), LevelResolver.create().build());
+
 	private ContractValidation() {
 	}
 
@@ -55,11 +69,31 @@ public final class ContractValidation {
 		return result -> assertValid(result, validate(result));
 	}
 
-	/** BE-18 defers error.code. The test contract makes that single field optional for this check. */
+	/** Domain error codes are deferred. The test contract makes that single field optional for this check. */
 	static ResultMatcher conformsToContractWithoutDomainCode() {
 		return result -> {
 			jsonPath("$.error.code").doesNotHaveJsonPath().match(result);
 			assertValid(result, validate(result, UNCODED_CONFLICT_VALIDATOR));
+		};
+	}
+
+	static ResultMatcher integrationResponsesConformToContract() {
+		return result -> {
+			MockHttpServletRequest request = result.getRequest();
+			String path = request.getRequestURI();
+			// The public file URL is returned by Menu but its HTTP exchange is outside the OpenAPI document.
+			if (!path.startsWith(BASE_PATH + "/menu/") || HttpMethod.OPTIONS.matches(request.getMethod())
+					|| IMAGE_FILE.matcher(path).matches()) {
+				return;
+			}
+			var failure = result.getResolvedException();
+			if (result.getResponse().getStatus() == 409 && (failure instanceof DeletionNotAllowedException
+					|| failure instanceof ImageAlreadyAssociatedException || failure instanceof RecipeInUseException
+					|| failure instanceof ArchivedEntryException)) {
+				conformsToContractWithoutDomainCode().match(result);
+				return;
+			}
+			conformsToContract().match(result);
 		};
 	}
 
@@ -73,9 +107,19 @@ public final class ContractValidation {
 
 	/** The contract violations of the response of a request. */
 	public static ValidationReport validate(MvcResult result) {
-		OpenApiInteractionValidator validator = result.getResponse().getStatus() == 422 ? UNPROCESSABLE_VALIDATOR
-				: VALIDATOR;
-		return validate(result, validator);
+		return validate(result, validatorFor(result));
+	}
+
+	private static OpenApiInteractionValidator validatorFor(MvcResult result) {
+		int status = result.getResponse().getStatus();
+		if (status == 422) {
+			return UNPROCESSABLE_VALIDATOR;
+		}
+		if (status == 201 && HttpMethod.POST.matches(result.getRequest().getMethod())
+				&& ENTRY_OFFERS.matcher(result.getRequest().getRequestURI()).matches()) {
+			return OFFER_CREATION_VALIDATOR;
+		}
+		return VALIDATOR;
 	}
 
 	private static ValidationReport validate(MvcResult result, OpenApiInteractionValidator validator) {
@@ -108,6 +152,20 @@ public final class ContractValidation {
 				}
 			}
 			throw new IllegalStateException("DomainConflictEnvelope must require error.code");
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** Atlassian closes the partial allOf schema, which only adds the constraint on status. */
+	private static String contractWithOpenOfferCreationStatus() {
+		try {
+			var mapper = new YAMLMapper();
+			var contract = mapper.readTree(servedContract());
+			var statusConstraint = (ObjectNode) contract.requiredAt("/paths/~1menu~1entries~1{entryId}~1offers"
+					+ "/post/responses/201/content/application~1json/schema/allOf/1/properties/data/allOf/1");
+			statusConstraint.put("additionalProperties", true);
+			return mapper.writeValueAsString(contract);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
