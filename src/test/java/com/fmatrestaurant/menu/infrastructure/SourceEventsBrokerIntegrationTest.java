@@ -255,12 +255,15 @@ class SourceEventsBrokerIntegrationTest {
 	}
 
 	private String offer(String item, int quantity) {
+		// Each offer needs its own image: a copy of the fixture without owner.
+		UUID offerImage = imageRepository
+				.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow())).getId();
 		return """
 				{"presentationTag": "Individual", "basePrice": 180, "imageId": "%s", "composition": {"slots": [
 				  {"name": "Side", "quantity": 1, "options": [
 				    {"displayName": "Fries", "sourceType": "INVENTORY_ITEM", "inventoryItemId": "%s",
 				     "quantity": %d}]}]}}
-				""".formatted(imageId, item, quantity);
+				""".formatted(offerImage, item, quantity);
 	}
 
 	private static String recipe(String name, String item, String quantity) {

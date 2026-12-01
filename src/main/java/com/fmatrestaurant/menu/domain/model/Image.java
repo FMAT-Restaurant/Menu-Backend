@@ -16,19 +16,28 @@ import javax.imageio.stream.ImageInputStream;
 import org.hibernate.annotations.ColumnDefault;
 
 import com.fmatrestaurant.menu.domain.exception.InvalidFieldException;
+import jakarta.persistence.CheckConstraint;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /**
  * Catalog image. Only JPEG, PNG and WebP files of up to 10 MiB and 4096 x 4096 px are accepted;
  * the real content is checked and decoded, not only the declared type.
  */
 @Entity
-@Table(name = "image")
+@Table(name = "image",
+		uniqueConstraints = @UniqueConstraint(name = "uk_image_owner", columnNames = { "owner_type", "owner_id" }),
+		check = @CheckConstraint(name = "ck_image_owner", constraint = """
+				(owner_type IS NULL AND owner_id IS NULL) OR
+				(owner_type IS NOT NULL AND owner_id IS NOT NULL AND owner_type IN ('ENTRY', 'OFFER'))
+				"""))
 public class Image {
 
 	/** Maximum size of the file: 10 MiB. */
@@ -57,6 +66,17 @@ public class Image {
 	@ColumnDefault("0")
 	@Column(nullable = false)
 	private long version;
+
+	/**
+	 * Kind of the resource that owns the image; {@code null}, like {@link #ownerId}, until a resource claims it. Both
+	 * are assigned once, by a conditional update of the row ({@code ImageRepository.claim}).
+	 */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "owner_type", length = 16)
+	private ImageOwnerType ownerType;
+
+	@Column(name = "owner_id")
+	private UUID ownerId;
 
 	protected Image() {
 		// Required by JPA.
@@ -170,6 +190,14 @@ public class Image {
 
 	public long getVersion() {
 		return version;
+	}
+
+	public ImageOwnerType getOwnerType() {
+		return ownerType;
+	}
+
+	public UUID getOwnerId() {
+		return ownerId;
 	}
 
 }

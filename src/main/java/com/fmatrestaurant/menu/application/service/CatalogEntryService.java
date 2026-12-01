@@ -12,6 +12,7 @@ import com.fmatrestaurant.menu.application.EventPublisher;
 import com.fmatrestaurant.menu.application.dto.Pages;
 import com.fmatrestaurant.menu.application.exception.CatalogEntryNotFoundException;
 import com.fmatrestaurant.menu.application.exception.DeletionNotAllowedException;
+import com.fmatrestaurant.menu.application.exception.ImageAlreadyAssociatedException;
 import com.fmatrestaurant.menu.application.exception.StaleCatalogEntryException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fmatrestaurant.menu.domain.model.CatalogEntry;
 import com.fmatrestaurant.menu.domain.model.Category;
 import com.fmatrestaurant.menu.domain.model.EntryStatus;
+import com.fmatrestaurant.menu.domain.model.ImageOwnerType;
 import com.fmatrestaurant.menu.domain.exception.InvalidFieldException;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogEntryRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogOfferRepository;
@@ -64,12 +66,15 @@ public class CatalogEntryService {
 	 *
 	 * @throws InvalidFieldException if a value is missing or invalid, a category does not exist or
 	 *         belongs to another menu, or the image does not exist
+	 * @throws ImageAlreadyAssociatedException if the image already has an owner
 	 */
 	@Transactional
 	public CatalogEntry create(String brandName, String description, List<UUID> categoryIds, UUID imageId) {
 		CatalogEntry entry = new CatalogEntry(CategoryService.DEFAULT_MENU_ID, brandName, description,
 				existingImage(imageId), categoryIds == null ? null : categories(categoryIds));
-		return entryRepository.save(entry);
+		CatalogEntry saved = entryRepository.save(entry);
+		claimImage(saved.getImageId(), saved.getId());
+		return saved;
 	}
 
 	/**
@@ -132,8 +137,8 @@ public class CatalogEntryService {
 	}
 
 	/**
-	 * Deletes an archived entry together with its offers and what they own (slots and options). The
-	 * Inventory articles and the recipes they reference are not touched.
+	 * Deletes an archived entry and its image, together with its offers and what they own (slots, options and
+	 * images; RF-ENT-07.CA3). The Inventory articles and the recipes they reference are not touched.
 	 *
 	 * @param expectedVersion the version the client read
 	 * @throws CatalogEntryNotFoundException if the entry does not exist
@@ -142,6 +147,8 @@ public class CatalogEntryService {
 	 */
 	@Transactional
 	public void delete(UUID id, long expectedVersion) {
+		// The images before the entry: the order in which a replacement locks them.
+		Set<UUID> lockedImages = new HashSet<>(imageRepository.lockOfEntryAndItsOffers(id));
 		CatalogEntry entry = entryRepository.findWithLockById(id)
 				.orElseThrow(() -> new CatalogEntryNotFoundException(id));
 		long currentVersion = entry.getVersion() == null ? 0 : entry.getVersion();
@@ -151,6 +158,11 @@ public class CatalogEntryService {
 		if (entry.getStatus() != EntryStatus.ARCHIVED) {
 			throw new DeletionNotAllowedException("Only an ARCHIVED catalog entry can be deleted");
 		}
+		List<UUID> imageIds = imageRepository.findIdsOfEntryAndItsOffers(id);
+		if (!lockedImages.containsAll(imageIds)) {
+			// An offer committed while we waited for the entry lock. Retry so its image can be locked first.
+			throw new DeletionNotAllowedException("The entry changed while it was being deleted; try again");
+		}
 		try {
 			var offers = offerRepository.findByEntryId(id);
 			var stockBefore = InventoryOptionEvents.snapshot(
@@ -159,6 +171,8 @@ public class CatalogEntryService {
 			offerRepository.flush();
 			entryRepository.delete(entry);
 			entryRepository.flush();
+			// The images go after the rows that reference them.
+			imageRepository.deleteAllByIdInBatch(imageIds);
 			InventoryOptionEvents.publishChanges(eventPublisher, stockBefore, Map.of());
 		}
 		catch (DataIntegrityViolationException _) {
@@ -184,11 +198,28 @@ public class CatalogEntryService {
 		return found;
 	}
 
+	/**
+	 * {@code null} when the image was not sent; otherwise checked to exist and to have no owner.
+	 * {@link #claimImage} assigns it.
+	 */
 	private UUID existingImage(UUID imageId) {
-		if (imageId != null && !imageRepository.existsById(imageId)) {
+		if (imageId == null) {
+			return null;
+		}
+		if (!imageRepository.existsById(imageId)) {
 			throw new InvalidFieldException("/imageId", "The image " + imageId + " does not exist");
 		}
+		if (imageRepository.existsByIdAndOwnerIdIsNotNull(imageId)) {
+			throw new ImageAlreadyAssociatedException(imageId);
+		}
 		return imageId;
+	}
+
+	/** Assigns the owner once it has an id; it fails if a concurrent request claimed the image first. */
+	private void claimImage(UUID imageId, UUID entryId) {
+		if (imageRepository.claim(imageId, ImageOwnerType.ENTRY, entryId) == 0) {
+			throw new ImageAlreadyAssociatedException(imageId);
+		}
 	}
 
 	private static UUID categoryId(String value) {

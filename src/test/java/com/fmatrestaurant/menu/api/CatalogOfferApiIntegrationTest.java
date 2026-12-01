@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.UUID;
 
@@ -75,6 +76,8 @@ class CatalogOfferApiIntegrationTest {
 
 	private static final String VIOLATION_PATH = "$.error.details.violations[0].path";
 
+	private static final String IMAGE_FIELD = "\"imageId\": \"[^\"]+\", ";
+
 
 	private static final InventoryItem POTATOES = new InventoryItem("INV-potatoes-001", "Potatoes", "g");
 
@@ -129,7 +132,7 @@ class CatalogOfferApiIntegrationTest {
 
 	@Test
 	void createsSeveralInactiveOffersForAnEntry() throws Exception {
-		String response = createOffer(entryId, offerBody("Individual", "180.0"))
+		String response = createOffer(entryId, withImage(offerBody("Individual", "180.0"), imageId))
 				.andExpect(status().isCreated())
 				.andExpect(header().string(HttpHeaders.ETAG, startsWith("\"rev-0-")))
 				.andExpect(jsonPath("$.data.entryId").value(entryId.toString()))
@@ -194,10 +197,9 @@ class CatalogOfferApiIntegrationTest {
 	@Test
 	void createRejectsInvalidDataWithoutCreatingTheOffer() throws Exception {
 		createOffer(UUID.randomUUID(), offerBody("Individual", "180")).andExpect(status().isNotFound());
-		expectViolation(createOffer(entryId, offerBody("Individual", "180").replace(imageId.toString(),
-				UUID.randomUUID().toString())), "/imageId");
-		expectViolation(createOffer(entryId, offerBody("Individual", "180").replace("\"" + imageId + "\"", "null")),
-				"/imageId");
+		expectViolation(createOffer(entryId, withImage(offerBody("Individual", "180"), UUID.randomUUID())), "/imageId");
+		expectViolation(createOffer(entryId, offerBody("Individual", "180").replaceFirst(IMAGE_FIELD,
+				"\"imageId\": null, ")), "/imageId");
 		expectViolation(createOffer(entryId, """
 				{"presentationTag": "Individual", "basePrice": 10, "imageId": "%s"}""".formatted(imageId)), "/composition");
 		expectViolation(createOffer(entryId, """
@@ -614,7 +616,7 @@ class CatalogOfferApiIntegrationTest {
 		expectViolation(createOffer(entryId, invalidComposition.replace("\"presentationTag\": \"Individual\", ", "")),
 				"/presentationTag");
 		expectViolation(createOffer(entryId, invalidComposition.replace("\"basePrice\": 180, ", "")), "/basePrice");
-		expectViolation(createOffer(entryId, invalidComposition.replace("\"imageId\": \"" + imageId + "\", ", "")),
+		expectViolation(createOffer(entryId, invalidComposition.replaceFirst(IMAGE_FIELD, "")),
 				"/imageId");
 	}
 
@@ -708,12 +710,9 @@ class CatalogOfferApiIntegrationTest {
 
 	@Test
 	void listingLoadsEntriesSlotsAndImageVersionsInBatches() throws Exception {
-		byte[] file = png();
 		for (int i = 0; i < 5; i++) {
 			UUID entry = entryRepository.save(new CatalogEntry(1L, "Entry " + i, "Tasty", imageId, List.of())).getId();
-			UUID offerImage = imageRepository.save(new Image("image/png", file)).getId();
-			createOffer(entry, offerBody("Individual", "10").replace(imageId.toString(), offerImage.toString()))
-					.andExpect(status().isCreated());
+			createOffer(entry, offerBody("Individual", "10")).andExpect(status().isCreated());
 		}
 		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
 		statistics.clear();
@@ -799,19 +798,32 @@ class CatalogOfferApiIntegrationTest {
 				""".formatted(slot, existing(option, ", \"status\": \"" + status + "\""));
 	}
 
+	/** An image without owner: each offer needs its own. */
+	private UUID newImage() {
+		try {
+			return imageRepository.save(new Image("image/png", png())).getId();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static String withImage(String body, UUID image) {
+		return body.replaceFirst(IMAGE_FIELD, "\"imageId\": \"" + image + "\", ");
+	}
+
 	/** Shaped like the contract example of POST: the server assigns every id and status. */
 	private String offerBody(String tag, String price) {
 		return """
 				{"presentationTag": "%s", "basePrice": %s, "imageId": "%s", "composition": {"slots": [
 				  {"name": "Side", "quantity": 1, "course": "entrada", "options": [%s]}]}}
-				""".formatted(tag, price, imageId, option(POTATOES.id()));
+				""".formatted(tag, price, newImage(), option(POTATOES.id()));
 	}
 
 	private String offerWith(String... options) {
 		return """
 				{"presentationTag": "Individual", "basePrice": 180, "imageId": "%s", "composition": {"slots": [
 				  {"name": "Side", "quantity": 1, "options": [%s]}]}}
-				""".formatted(imageId, String.join(", ", options));
+				""".formatted(newImage(), String.join(", ", options));
 	}
 
 	/** A new option of POST ({@code InventoryItemSlotOptionInput}). */

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.fmatrestaurant.menu.domain.model.CatalogEntry;
 import com.fmatrestaurant.menu.domain.model.Category;
 import com.fmatrestaurant.menu.domain.model.EntryStatus;
+import com.fmatrestaurant.menu.domain.model.ImageOwnerType;
 import com.fmatrestaurant.menu.domain.exception.InvalidFieldException;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogEntryRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogOfferRepository;
@@ -62,6 +64,7 @@ class CatalogEntryServiceTest {
 		when(entryRepository.save(any(CatalogEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
 		when(entryRepository.saveAndFlush(any(CatalogEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
 		when(imageRepository.existsById(IMAGE_ID)).thenReturn(true);
+		when(imageRepository.claim(eq(IMAGE_ID), eq(ImageOwnerType.ENTRY), any())).thenReturn(1);
 		when(categoryRepository.findAllById(Set.of(CATEGORY_ID))).thenReturn(List.of(burgers));
 	}
 

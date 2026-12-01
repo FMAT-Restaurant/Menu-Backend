@@ -407,10 +407,16 @@ class CatalogOfferRecipeApiIntegrationTest {
 	}
 
 	private String offerBody(UUID recipe) {
-		return "{\"presentationTag\": \"Individual\", \"basePrice\": 180, \"imageId\": \"" + imageId
+		return "{\"presentationTag\": \"Individual\", \"basePrice\": 180, \"imageId\": \"" + newImage()
 				+ "\", \"composition\": {\"slots\": [{\"name\": \"Main\", \"quantity\": 1, \"options\": [{"
 				+ "\"displayName\": \"House burger\", \"sourceType\": \"RECIPE\", "
 				+ "\"recipeId\": \"" + recipe + "\"}]}]}}";
+	}
+
+	/** A copy of the fixture without owner: each offer needs its own image. */
+	private UUID newImage() {
+		return imageRepository.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow()))
+				.getId();
 	}
 
 	private static byte[] png() throws IOException {

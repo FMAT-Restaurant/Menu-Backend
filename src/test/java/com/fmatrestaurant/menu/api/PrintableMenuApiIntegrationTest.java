@@ -71,6 +71,7 @@ import com.fmatrestaurant.menu.infrastructure.pdf.PrintableMenuPdfWriter;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogEntryRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogOfferRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CategoryRepository;
+import com.fmatrestaurant.menu.domain.model.Image;
 import com.fmatrestaurant.menu.infrastructure.repository.ImageRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.ProcessedEventRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -556,7 +557,7 @@ class PrintableMenuApiIntegrationTest {
 		String json = mockMvc.perform(post(ENTRIES).header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"brandName\": \"" + name + "\", \"description\": \"" + description + "\", \"imageId\": \""
-						+ image + "\", \"categoryIds\": [" + ids + "]}"))
+						+ ownImage(image) + "\", \"categoryIds\": [" + ids + "]}"))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		return JsonPath.read(json, "$.data.id");
 	}
@@ -586,12 +587,24 @@ class PrintableMenuApiIntegrationTest {
 		return slot("Plato", recipeOption("Hamburguesa", recDisp));
 	}
 
+	/**
+	 * Each entry and offer needs its own image, so the default one is replaced with a copy without owner; any other
+	 * image is returned as is.
+	 */
+	private String ownImage(String image) {
+		if (!imageId.equals(image)) {
+			return image;
+		}
+		byte[] data = imageRepository.findDataById(UUID.fromString(imageId)).orElseThrow();
+		return imageRepository.save(new Image("image/png", data)).getId().toString();
+	}
+
 	/** A new offer, INACTIVE. */
 	private String offer(String entry, String tag, String price, String image, String slot) throws Exception {
 		String json = mockMvc.perform(post(ENTRIES + "/" + entry + "/offers").header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"presentationTag\": \"" + tag + "\", \"basePrice\": " + price + ", \"imageId\": \"" + image
-						+ "\", \"composition\": {\"slots\": [" + slot + "]}}"))
+				.content("{\"presentationTag\": \"" + tag + "\", \"basePrice\": " + price + ", \"imageId\": \""
+						+ ownImage(image) + "\",\"composition\": {\"slots\": [" + slot + "]}}"))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		return JsonPath.read(json, "$.data.id");
 	}

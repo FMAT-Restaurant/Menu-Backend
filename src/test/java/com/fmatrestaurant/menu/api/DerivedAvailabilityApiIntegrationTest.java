@@ -574,10 +574,13 @@ class DerivedAvailabilityApiIntegrationTest {
 	}
 
 	private ResultActions createOffer(String... slots) throws Exception {
+		// Each offer needs its own image: a copy of the fixture without owner.
+		UUID offerImage = imageRepository
+				.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow())).getId();
 		return mockMvc.perform(post(ENTRIES + "/" + entryId + "/offers").header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"presentationTag\": \"Individual " + UUID.randomUUID() + "\", \"basePrice\": 180, "
-						+ "\"imageId\": \"" + imageId + "\", \"composition\": {\"slots\": [" + String.join(", ", slots)
+						+ "\"imageId\": \"" + offerImage + "\", \"composition\": {\"slots\": [" + String.join(", ", slots)
 						+ "]}}"));
 	}
 

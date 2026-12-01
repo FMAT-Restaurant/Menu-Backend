@@ -150,7 +150,10 @@ class CatalogOfferCourseApiIntegrationTest {
 	}
 
 	private ResultActions create(String courseField) throws Exception {
-		String body = "{\"presentationTag\":\"Individual\",\"basePrice\":10,\"imageId\":\"" + imageId
+		// Each offer needs its own image: a copy of the fixture without owner.
+		UUID offerImage = imageRepository
+				.save(new Image("image/png", imageRepository.findDataById(imageId).orElseThrow())).getId();
+		String body = "{\"presentationTag\":\"Individual\",\"basePrice\":10,\"imageId\":\"" + offerImage
 				+ "\",\"composition\":{\"slots\":[" + slot(courseField) + "]}}";
 		return mockMvc.perform(post("/api/v1/menu/entries/" + entryId + "/offers").header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON).content(body));
