@@ -94,24 +94,98 @@ tasks.withType(JavaCompile).configureEach {
 	options.compilerArgs.add("-Xlint:all")
 }
 
-// Descarga el contrato publicado en Menu-Documentation fijado por menu.contract.ref y comprueba su versión.
+String fetchContract(String ref, String expectedVersion) {
+	def url = "https://raw.githubusercontent.com/FMAT-Restaurant/Menu-Documentation/${ref}/docs/apis/menu/dist/openapi.yaml"
+	def text = new URI(url).toURL().getText('UTF-8').replace('\r\n', '\n')
+	def info = text =~ /(?ms)^info:[ \t]*\n(.*?)(?=^[^ \t\r\n#]|\z)/
+	def version = (info.find() ? info.group(1) : '') =~ /(?m)^  version:[ \t]*([^\s#][^\n]*)$/
+	if (!version.find()) {
+		throw new GradleException("El contrato de ${ref} debe declarar info.version")
+	}
+	def actualVersion = version.group(1).strip()
+	if (expectedVersion != null && actualVersion != expectedVersion) {
+		throw new GradleException("El contrato de ${ref} tiene info.version ${actualVersion}; se esperaba ${expectedVersion}")
+	}
+	return text
+}
+
+String contractSection(String text, String start, String end) {
+	int from = text.indexOf(start)
+	int to = text.indexOf(end, from + start.length())
+	if (from < 0 || to < 0) {
+		throw new GradleException("No se encontró el bloque del contrato ${start.strip()}")
+	}
+	return text.substring(from, to)
+}
+
+String contractEntry(String text, String key) {
+	def indent = key.length() - key.stripLeading().length()
+	def entry = text =~ /(?s)\n${java.util.regex.Pattern.quote(key)}\n.*?(?=\n {0,${indent}}[^ \t\r\n]|\z)/
+	if (!entry.find()) {
+		throw new GradleException("No se encontró la entrada del contrato ${key.strip()}")
+	}
+	return entry.group()
+}
+
+String mergeInventoryContract(String text, String inventory) {
+	text = text.replace(
+		contractSection(text, '\n    Contrato HTTP del servicio Menu,', '\n\n'),
+		contractSection(inventory, '\n    Contrato HTTP del servicio Menu,', '\n\n'))
+	for (String key : ['  /items:', '  /items/{id}:', '    InventoryItemListResponse:', '    InventoryItemResponse:']) {
+		text = text.replace(contractEntry(text, key), contractEntry(inventory, key))
+	}
+	def inventoryComponents = [
+		'    inventoryBearerAuth:': '\n  schemas:',
+		'    InventoryCatalogItem:': '\n  parameters:'
+	]
+	inventoryComponents.each { key, section ->
+		def entry = contractEntry(inventory, key)
+		// Newer Menu bundles may already include these components.
+		if (text.contains("\n${key}\n")) {
+			text = text.replace(contractEntry(text, key), entry)
+		} else {
+			text = text.replace(section, entry + section)
+		}
+	}
+	return text
+}
+
+def inventoryContractVersion = providers.gradleProperty('inventory.contract.version')
+def inventoryContractRef = providers.gradleProperty('inventory.contract.ref')
+
 tasks.register('syncOpenApi') {
 	group = 'contract'
-	description = 'Descarga dist/openapi.yaml de Menu-Documentation y verifica que info.version coincide.'
+	description = 'Sincroniza el contrato de Menú y las referencias externas de Inventario desde Menu-Documentation.'
 	def expectedVersion = providers.gradleProperty('menu.contract.version')
 	def ref = providers.gradleProperty('menu.contract.ref')
 	def target = layout.projectDirectory.file('src/main/resources/static/openapi.yaml')
 	outputs.file(target)
 	outputs.upToDateWhen { false }
 	doLast {
-		def url = "https://raw.githubusercontent.com/FMAT-Restaurant/Menu-Documentation/${ref.get()}/docs/apis/menu/dist/openapi.yaml"
-		def text = new URI(url).toURL().getText('UTF-8')
-		def matcher = text =~ /(?m)^  version: (.+)$/
-		def actualVersion = matcher.find() ? matcher.group(1).strip() : null
-		if (actualVersion != expectedVersion.get()) {
-			throw new GradleException("El contrato de ${ref.get()} tiene info.version ${actualVersion}; se esperaba ${expectedVersion.get()}")
+		def menu = fetchContract(ref.get(), expectedVersion.get())
+		def inventory = fetchContract(inventoryContractRef.get(), inventoryContractVersion.get())
+		target.asFile.setText(mergeInventoryContract(menu, inventory), 'UTF-8')
+		logger.lifecycle("Contratos sincronizados: Menú ${expectedVersion.get()}, Inventario ${inventoryContractVersion.get()}")
+	}
+}
+
+tasks.register('generateOpenApiCandidate') {
+	group = 'contract'
+	description = 'Genera un contrato candidato de Menú para el SHA indicado, con el Inventario fijado.'
+	def ref = providers.gradleProperty('menu.contract.candidateRef')
+	def target = layout.buildDirectory.file('contract/candidate/openapi.yaml')
+	outputs.file(target)
+	outputs.upToDateWhen { false }
+	doLast {
+		def candidateRef = ref.getOrElse('')
+		if (!(candidateRef ==~ /[0-9a-f]{40}/)) {
+			throw new GradleException('Indica un SHA completo de Menu-Documentation con -Pmenu.contract.candidateRef')
 		}
-		target.asFile.setText(text, 'UTF-8')
-		logger.lifecycle("Contrato ${actualVersion} sincronizado desde ${ref.get()}")
+		def menu = fetchContract(candidateRef, null)
+		def inventory = fetchContract(inventoryContractRef.get(), inventoryContractVersion.get())
+		def file = target.get().asFile
+		file.parentFile.mkdirs()
+		file.setText(mergeInventoryContract(menu, inventory), 'UTF-8')
+		logger.lifecycle("Contrato candidato de Menú generado desde ${candidateRef}")
 	}
 }

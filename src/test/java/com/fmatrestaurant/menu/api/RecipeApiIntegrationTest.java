@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -154,20 +155,17 @@ class RecipeApiIntegrationTest {
 		assertEquals(0, revisionRepository.count());
 	}
 
-	/** A 404 is "the article does not exist" only with the error envelope of Inventory; otherwise it is a failure. */
+	/** Only the item-specific 404 confirms that an article does not exist. */
 	@Test
 	void aNotFoundThatIsNotTheAnswerOfInventoryIsBadGatewayAndStoresNothing() throws Exception {
 		String burger = recipe("Burger", ingredient(BEEF, "2"));
-		for (String body : List.of("", "not json", "{\"error\": \"Not Found\"}")) {
+		for (String body : List.of("", "not json", "{\"statusCode\":404,\"message\":\"Cannot GET /items\"}")) {
 			INVENTORY.fail(404, body);
 			createRecipe(burger).andExpect(status().isBadGateway());
 		}
 		INVENTORY.reset();
-		INVENTORY.fail(404, "{\"error\": {\"message\": \"No se encontró el recurso solicitado.\"}}");
 		expectViolation(createRecipe(burger), "/ingredients/0/inventoryItemId");
-		// The same 404 from a server that does not serve Inventory at the base URL confirms nothing.
-		INVENTORY.failCollection(404, "{\"error\": {\"message\": \"The requested resource was not found.\"}}");
-		createRecipe(burger).andExpect(status().isBadGateway());
+		assertEquals(List.of("GET /items/" + BEEF), INVENTORY.requests());
 
 		assertEquals(0, recipeRepository.count());
 		assertEquals(0, revisionRepository.count());
@@ -180,6 +178,19 @@ class RecipeApiIntegrationTest {
 		expectViolation(patchRecipe(id, "\"rev-0\"", "{\"ingredients\": [" + ingredient("unknown-item", "1") + "]}"),
 				"/ingredients/0/inventoryItemId");
 
+		assertEquals(1, revisionRepository.count());
+	}
+
+	@Test
+	void upstreamFailureLeavesBothRecipeAndRevisionUnchanged() throws Exception {
+		String id = create(recipe("Burger", ingredient(BEEF, "2")));
+		INVENTORY.fail(503, "{}");
+		patchRecipe(id, "\"rev-0\"", "{\"name\":\"Updated burger\",\"ingredients\":["
+				+ ingredient(BUN, "1") + "]}").andExpect(status().isBadGateway());
+		mockMvc.perform(get(RECIPES + "/" + id))
+				.andExpect(header().string(HttpHeaders.ETAG, "\"rev-0\""))
+				.andExpect(jsonPath("$.data.name").value("Burger"))
+				.andExpect(jsonPath("$.data.ingredients[0].inventoryItemId").value(BEEF));
 		assertEquals(1, revisionRepository.count());
 	}
 
@@ -398,6 +409,16 @@ class RecipeApiIntegrationTest {
 	void createRejectsRepeatedArticle() throws Exception {
 		expectViolation(createRecipe(recipe("Burger", ingredient(BEEF, "150"), ingredient(BEEF, "50"))),
 				"/ingredients/1/inventoryItemId");
+		assertEquals(0, recipeRepository.count());
+	}
+
+	@Test
+	void rejectsADuplicateObjectIdWithDifferentCaseAfterJustOneLookup() throws Exception {
+		String id = "665f1a2b3c4d5e6f7a8b9c01";
+		INVENTORY.add(new InventoryItem(id, "Carne", "g"));
+		expectViolation(createRecipe(recipe("Burger", ingredient(id, "150"),
+				ingredient(id.toUpperCase(Locale.ROOT), "50"))), "/ingredients/1/inventoryItemId");
+		assertEquals(List.of("GET /items/" + id), INVENTORY.requests());
 		assertEquals(0, recipeRepository.count());
 	}
 

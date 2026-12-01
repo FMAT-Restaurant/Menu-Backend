@@ -427,8 +427,8 @@ public class CatalogOfferService {
 		if (id == null || id.isBlank()) {
 			throw new InvalidFieldException("/inventoryItemId", "The inventory item id is required");
 		}
-		return items.computeIfAbsent(id, key -> inventoryClient.find(key).orElseThrow(
-				() -> new InvalidFieldException("/inventoryItemId", "The inventory item " + key + " does not exist")));
+		return items.computeIfAbsent(InventoryItem.referenceKey(id), key -> inventoryClient.find(id).orElseThrow(
+				() -> new InvalidFieldException("/inventoryItemId", "The inventory item " + id + " does not exist")));
 	}
 
 	/** {@code null} when the image was not sent; otherwise checked to exist and to have no owner. */

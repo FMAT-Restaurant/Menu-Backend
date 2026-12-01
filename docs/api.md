@@ -13,7 +13,7 @@ La versión del contrato se fija en [`gradle.properties`](../gradle.properties):
 ./gradlew syncOpenApi
 ```
 
-La tarea descarga el bundle de ese `ref`, falla si su `info.version` no coincide y lo escribe en `static/openapi.yaml`. Para subir de versión: cambiar ambas propiedades, ejecutar la tarea y commitear el contrato. El job `contract` de CI falla si el contrato servido difiere del publicado (ver [`ci.md`](ci.md)).
+La tarea verifica las versiones de los bundles fijados en `gradle.properties` y aplica las referencias de Inventario del bundle 10.0.0 al bundle de Menú. Para actualizar los contratos, cambia las propiedades correspondientes, ejecuta la tarea y commitea el resultado. El job `contract` de CI regenera y compara el contrato servido (ver [`ci.md`](ci.md)).
 
 ### Pruebas de contrato
 
@@ -199,24 +199,26 @@ La política global cubre errores y recursos estáticos. Permite `GET`, `HEAD`, 
 
 ## Integración con Inventario
 
-`InventoryClient.find` hace una sola consulta a `GET {INVENTORY_BASE_URL}/items/{id}` y consume el objeto plano `{id, name, unit}` (sin envoltorio `data`), validando que el ID recibido coincida exactamente con el solicitado. Devuelve vacío únicamente cuando Inventario confirma la inexistencia con un `404` que trae su sobre de error `{error: {message}}` **y** la colección `GET {INVENTORY_BASE_URL}/items?q={id}` responde `2xx`. Esa segunda consulta (solo en el caso de un `404`) descarta una URL base equivocada: un servidor que no conoce la ruta puede responder con el mismo sobre (las rutas inexistentes de Menu lo hacen), y sin ella cada artículo se reportaría como inexistente. Si la colección tampoco responde, es un fallo de Inventario (`502`) y queda en el log un aviso que indica revisar `INVENTORY_BASE_URL`; un `404` sin ese sobre (una URL base equivocada o un proxy), un `204`, cualquier otro error HTTP, un timeout o una respuesta incompleta se propagan como fallo de Inventario.
+`InventoryClient.find` hace una consulta a `GET {INVENTORY_BASE_URL}/items/{id}` y lee `_id`, `name` y `unit`. Los ObjectId se comparan sin distinguir mayúsculas. Un `404` confirma la ausencia cuando el cuerpo de Inventario contiene `statusCode: 404` y el mensaje `Item con id '<id>' no encontrado` para el ID consultado.
+
+Para usar Inventario real, configura `INVENTORY_BASE_URL` con su ruta en Kong e inyecta `INVENTORY_SIGNING_KEY` como secreto del backend. Menú firma un token de `menu-service` con `inventory:items:read`, lo reutiliza durante su vigencia y lo renueva bajo demanda. Kong valida el Bearer y propaga la identidad. La clave compartida es temporal y debe sustituirse al migrar a tokens emitidos por Auth.
 
 | Resultado de la consulta | Respuesta de Menu en ofertas y recetas |
 | ------------------------ | -------------------------------------- |
 | Artículo encontrado | La operación continúa |
-| Inventario confirma que no existe (`404` con sobre de error y colección `/items` alcanzable) | `422`, sin cambios |
+| Inventario confirma que el ID es inválido o el artículo no existe o está inactivo (`404` específico) | `422`, sin cambios |
 | Timeout, indisponibilidad, `5xx`, `401`/`403`/`429`, respuesta inválida o URL base equivocada | `502`, sin cambios |
 
 Ni un `422` ni un `502` dejan cambios parciales, y tras recuperarse Inventario la misma solicitud (con la misma `Idempotency-Key` en las operaciones que la exigen) puede reintentarse.
 
-Las recetas y las opciones de inventario de las ofertas reciben `inventoryItemId` como string opaco (por ejemplo, `INV-beef-001` o `000042`), sin exigir formato UUID. Menu conserva el identificador exacto, el nombre y la unidad. Los identificadores propios de Menu siguen siendo UUID.
+Las recetas y opciones reciben `inventoryItemId` como string. Usa el `_id` que devuelve Inventario, un ObjectId de 24 caracteres hexadecimales. Menú guarda el identificador confirmado, el nombre y la unidad. Las lecturas de revisiones existentes conservan los valores almacenados.
 
 ### Mock de Inventario (perfil `local`)
 
 `InventoryMockController` expone un inventario fijo **solo con el perfil `local`**. Con cualquier otro perfil no existe y las consultas se delegan al servicio configurado en `INVENTORY_BASE_URL`.
 
-- `GET /api/v1/items` (también `/items`): lista plana de 10 artículos con UUID válidos, sin paginación. Acepta `q` (búsqueda por nombre sin distinguir mayúsculas).
-- `GET /items/{id}` (también bajo `/api/v1`): devuelve `{id, name, unit}`, o `404` con el sobre de error si el ID no existe. Ejemplo: `/api/v1/items/2c21767f-0f9a-4e9f-adc7-2730556c1801`.
+- `GET /api/v1/items` (también `/items`) acepta `q`, `page` y `limit`, y devuelve `{items, total, page, limit, totalPages}`.
+- `GET /items/{id}` (también bajo `/api/v1`) devuelve el artículo con `_id` o un `404` de Inventario. Ejemplo: `/api/v1/items/665f1a2b3c4d5e6f7a8b9c01`.
 
 Para usarlo, asignar `INVENTORY_BASE_URL=http://localhost:8080` (la raíz del servicio, sin `/api/v1`). El mock no necesita token ni base de datos.
 

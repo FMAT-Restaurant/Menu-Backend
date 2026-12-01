@@ -26,7 +26,7 @@ docker network create restaurant-network    # solo la primera vez
 docker compose up --build
 ```
 
-Esto levanta el API, PostgreSQL y RabbitMQ; el API espera a que ambos estén sanos.
+Esto levanta el API, PostgreSQL y RabbitMQ; el API espera a que ambos estén sanos. El broker local solo arranca con el perfil `local-broker`, que `.env.example` activa con `COMPOSE_PROFILES`; si usas un broker externo (`RABBITMQ_URL`), deja `COMPOSE_PROFILES` vacío.
 
 - API: <http://localhost:8080>
 - Contrato OpenAPI: <http://localhost:8080/openapi.yaml>
@@ -46,7 +46,7 @@ Todas están documentadas en [`.env.example`](.env.example); la única obligator
 - **`restaurant-network`** es una red externa compartida con los demás microservicios. Si no existe, `docker compose up` falla.
 - **`POSTGRES_PASSWORD` solo aplica al crear el volumen.** Si cambias la contraseña con un volumen existente, cámbiala también en PostgreSQL (`\password` en `psql`) o borra el volumen con `docker compose down -v`.
 - **No uses `SPRING_PROFILES_ACTIVE=local` en Docker.** Ese perfil es para ejecutar fuera de contenedores (ver abajo).
-- **Inventario:** por defecto el API busca el servicio en `http://host.docker.internal:8081`. Si no lo tienes corriendo, las operaciones que validan artículos responden `502`.
+- **Inventario:** configura `INVENTORY_BASE_URL` con la ruta de Inventario en Kong e inyecta `INVENTORY_SIGNING_KEY` desde un almacén de secretos. Las operaciones que requieren validar artículos devuelven `502` si la integración no está disponible.
 
 `.env` está en `.gitignore`: no subas credenciales reales. `compose.yaml` es solo para desarrollo local.
 

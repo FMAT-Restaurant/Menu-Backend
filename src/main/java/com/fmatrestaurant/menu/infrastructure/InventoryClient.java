@@ -1,142 +1,131 @@
 package com.fmatrestaurant.menu.infrastructure;
 
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
+import org.springframework.core.env.Environment;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import com.fmatrestaurant.menu.domain.model.InventoryItem;
-
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Synchronous client of the Inventory service ({@code GET {base-url}/items/{id}}). Menu only reads
- * articles; it never creates, changes or deletes them.
- *
- * <p>This is the service-to-service route, not the one the frontend uses to search articles. Inventory answers
- * with the article as a flat {@code {id, name, unit}} object, not wrapped in a {@code data} envelope.
- *
- * <p>Only a {@code 404} that carries the error envelope of the Inventory contract confirms that an article
- * does not exist, and only once the item collection ({@code GET {base-url}/items}) answers: an unknown route
- * can answer with the same envelope (Menu's own routes do), so without that check a wrong base URL would turn
- * every article into a missing one. Every other failure (timeout, connection, a non-2xx answer such as 401, 403, 429 or 5xx,
- * a {@code 404} without that envelope, which is what a wrong base URL or a proxy answers, or an invalid
- * body) is a {@link RestClientException}, so it is never mistaken for an article that does not exist.
- */
+/** Validates articles through the Inventory detail route, using Menu's own credential. */
 @Component
 public class InventoryClient {
 
-	private static final JsonMapper ENVELOPE = JsonMapper.builder().build();
+	private static final JsonMapper JSON = JsonMapper.builder().build();
+	private static final Pattern MISSING_ITEM_MESSAGE = Pattern.compile("Item con id '(.*)' no encontrado");
 
 	private final RestClient restClient;
 
+	@Autowired
 	public InventoryClient(@Value("${menu.inventory.base-url}") String baseUrl,
-			@Value("${menu.inventory.token:}") String token,
-			@Value("${menu.inventory.timeout}") Duration timeout) {
+			@Value("${menu.inventory.signing-key}") String signingKey,
+			@Value("${menu.inventory.timeout}") Duration timeout, Environment environment) {
+		this(baseUrl, timeout, signingKey.isBlank()
+				? () -> unsignedToken(environment) : new InventoryServiceToken(signingKey, Clock.systemUTC()));
+	}
+
+	InventoryClient(String baseUrl, Duration timeout, Supplier<String> serviceToken) {
+		if (baseUrl.isBlank()) {
+			this.restClient = null;
+			return;
+		}
+		URI uri = URI.create(baseUrl);
+		if (uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
+				|| uri.getRawFragment() != null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
+			throw new IllegalArgumentException("INVENTORY_BASE_URL must be an HTTP(S) base URL without credentials, query or fragment");
+		}
 		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
 				HttpClient.newBuilder().connectTimeout(timeout).build());
 		requestFactory.setReadTimeout(timeout);
-		RestClient.Builder builder = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory);
-		if (!token.isBlank()) {
-			builder.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-		}
-		this.restClient = builder.build();
+		this.restClient = RestClient.builder().baseUrl(baseUrl.replaceFirst("/+$", ""))
+				.requestFactory(requestFactory)
+				.requestInterceptor((request, body, execution) -> {
+					String token = serviceToken.get();
+					if (token != null) {
+						request.getHeaders().setBearerAuth(token);
+					}
+					return execution.execute(request, body);
+				})
+				.build();
 	}
 
-	/**
-	 * The article with the given id, if it exists. If Inventory cannot be reached or does not answer as its contract defines, a {@link RestClientException} is thrown.
-	 *
-	 * @return empty only when Inventory confirms with a {@code 404} and its error envelope that no article with
-	 *         the given id exists; never when Inventory cannot be reached or does not answer as its contract defines
-	 * @throws RestClientException if Inventory cannot be reached or does not answer as its contract defines
-	 */
+	/** Returns empty only for an item-specific 404 from Inventory. */
 	public Optional<InventoryItem> find(String id) {
-		if (blank(id)) {
+		if (id == null || id.isBlank()) {
 			throw new IllegalArgumentException("id cannot be blank");
 		}
-		ResponseEntity<InventoryResponse> response;
+		if (restClient == null) {
+			throw new RestClientException("Configure INVENTORY_BASE_URL to validate articles");
+		}
+		ResponseEntity<JsonNode> response;
 		try {
-			response = restClient.get()
-					.uri("/items/{id}", id)
-					.retrieve()
-					.toEntity(InventoryResponse.class);
+			response = restClient.get().uri("/items/{id}", id).retrieve().toEntity(JsonNode.class);
 		}
 		catch (HttpClientErrorException.NotFound e) {
-			if (hasErrorEnvelope(e.getResponseBodyAsByteArray())) {
-				confirmItemRoute(id, e);
+			if (isMissingItem(e.getResponseBodyAsByteArray(), id)) {
 				return Optional.empty();
 			}
-			throw e;
+			throw new RestClientException("Inventory item route returned an unexpected 404; check INVENTORY_BASE_URL");
 		}
-		InventoryResponse result = response.getBody();
-		if (result == null) {
+		catch (RestClientResponseException e) {
+			throw new RestClientException("Inventory item route returned HTTP " + e.getStatusCode().value());
+		}
+		JsonNode item = response.getBody();
+		if (response.getStatusCode().value() != 200 || item == null || !item.isObject()) {
 			throw new RestClientException("Inventory response must contain the article");
 		}
-		if (!id.equals(result.id()) || blank(result.name()) || blank(result.unit())) {
-			throw new RestClientException("Inventory item must contain the requested id, name and unit");
+		String itemId = text(item, "_id");
+		String name = text(item, "name");
+		String unit = text(item, "unit");
+		if (!InventoryItem.referenceKey(id).equals(InventoryItem.referenceKey(itemId))
+				|| name.isBlank() || unit.isBlank()) {
+			throw new RestClientException("Inventory item must contain the requested _id, name and unit");
 		}
-		return Optional.of(new InventoryItem(result.id(), result.name(), result.unit()));
+		return Optional.of(new InventoryItem(itemId, name, unit));
 	}
 
-	/**
-	 * The article as Inventory returns it: a flat object, not wrapped in an envelope. Only the fields Menu
-	 * needs are read; every other one (sku, stock, cost, timestamps...) is ignored.
-	 */
-	@JsonIgnoreProperties(ignoreUnknown = true)
-	record InventoryResponse(String id, String name, String unit) {
-	}
-
-	/**
-	 * Confirms that the {@code 404} came from the item route of Inventory and not from a server that does not
-	 * know that route at all. The collection is queried filtered by the id, so the answer stays small; its body
-	 * is not read.
-	 *
-	 * @throws RestClientException if the item collection is not reachable at the base URL either
-	 */
-	private void confirmItemRoute(String id, HttpClientErrorException.NotFound notFound) {
+	private static boolean isMissingItem(byte[] body, String id) {
 		try {
-			restClient.get()
-					.uri(uri -> uri.path("/items").queryParam("q", "{q}").build(id))
-					.retrieve()
-					.toBodilessEntity();
-		}
-		catch (RestClientException e) {
-			RestClientException misconfigured = new RestClientException(
-					"Inventory answered 404 for item " + id + ", but its item collection is not reachable either; "
-							+ "check that menu.inventory.base-url (INVENTORY_BASE_URL) is the root of the "
-							+ "Inventory service", e);
-			misconfigured.addSuppressed(notFound);
-			throw misconfigured;
-		}
-	}
-
-	/** Whether the body is the error envelope of the contract: {@code {"error": {"message": "..."}}}. */
-	private static boolean hasErrorEnvelope(byte[] body) {
-		if (body == null || body.length == 0) {
-			return false;
-		}
-		try {
-			JsonNode error = ENVELOPE.readTree(body).path("error");
-			return error.isObject() && error.path("message").isString();
+			JsonNode error = JSON.readTree(body);
+			if (error == null || !error.isObject() || !error.path("statusCode").isIntegralNumber()
+					|| error.path("statusCode").asLong() != 404) {
+				return false;
+			}
+			var message = MISSING_ITEM_MESSAGE.matcher(text(error, "message"));
+			return message.matches() && InventoryItem.referenceKey(id).equals(InventoryItem.referenceKey(message.group(1)));
 		}
 		catch (JacksonException _) {
 			return false;
 		}
 	}
 
-	private static boolean blank(String value) {
-		return value == null || value.isBlank();
+	private static String text(JsonNode object, String field) {
+		JsonNode value = object.path(field);
+		return value.isString() ? value.asString() : "";
+	}
+
+	private static String unsignedToken(Environment environment) {
+		if (environment.matchesProfiles("local")) {
+			return null;
+		}
+		throw new RestClientException("Configure INVENTORY_SIGNING_KEY to authenticate with Inventory");
 	}
 }

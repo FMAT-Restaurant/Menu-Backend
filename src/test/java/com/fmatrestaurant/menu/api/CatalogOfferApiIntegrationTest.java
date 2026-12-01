@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import javax.imageio.ImageIO;
@@ -513,7 +514,7 @@ class CatalogOfferApiIntegrationTest {
 		INVENTORY.clearRequests();
 
 		// Even with a large catalog, the repeated article is fetched directly only once.
-		String id = create(offerWith(option(cheddar.id()), option(cheddar.id())));
+		String id = create(offerWith(option(cheddar.id()), option(cheddar.id().toUpperCase(Locale.ROOT))));
 		assertEquals(List.of("GET /items/" + cheddar.id()), INVENTORY.requests());
 
 		String json = read(id);
@@ -550,7 +551,6 @@ class CatalogOfferApiIntegrationTest {
 		String option = JsonPath.read(json, "$.data.composition.slots[0].options[0].optionId");
 		String etag = etag(id);
 		INVENTORY.reset();
-		INVENTORY.fail(404, "{\"error\": {\"message\": \"No se encontró el recurso solicitado.\"}}");
 
 		expectViolation(createOffer(entryId, offerBody("Other", "10")),
 				"/composition/slots/0/options/0/inventoryItemId");
@@ -573,7 +573,6 @@ class CatalogOfferApiIntegrationTest {
 		createOfferWithKey(key, body).andExpect(status().isBadGateway());
 		assertEquals(0, offerRepository.count());
 		INVENTORY.reset();
-		INVENTORY.fail(404, "{\"error\": {\"message\": \"No\"}}");
 		createOfferWithKey(key, body).andExpect(status().isUnprocessableContent());
 		assertEquals(0, offerRepository.count());
 
