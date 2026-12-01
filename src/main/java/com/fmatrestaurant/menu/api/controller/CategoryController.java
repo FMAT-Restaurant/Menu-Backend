@@ -122,11 +122,10 @@ public class CategoryController {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record CategoryItem(UUID id, String name, String description, long entryCount, long version) {
+	public record CategoryItem(UUID id, String name, String description, long entryCount) {
 
 		static CategoryItem of(Category category, long entryCount) {
-			return new CategoryItem(category.getId(), category.getName(), category.getDescription(), entryCount,
-					category.getVersion() == null ? 0 : category.getVersion());
+			return new CategoryItem(category.getId(), category.getName(), category.getDescription(), entryCount);
 		}
 
 	}

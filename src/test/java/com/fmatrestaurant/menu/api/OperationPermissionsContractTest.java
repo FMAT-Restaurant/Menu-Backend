@@ -3,6 +3,7 @@ package com.fmatrestaurant.menu.api;
 import static com.fmatrestaurant.menu.TestTokens.bearer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 import java.util.ArrayList;
@@ -25,7 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -131,12 +132,15 @@ class OperationPermissionsContractTest {
 
 	/** Bodies are minimal: authorization runs before validation, so any answer but 401 or 403 is enough. */
 	private int perform(ContractOperation operation, String permission, String token) throws Exception {
-		MockHttpServletRequestBuilder request = request(operation.method(),
-				ApiVersioning.BASE + concrete(operation.path()))
-				.header(HttpHeaders.AUTHORIZATION, bearer(token))
+		String path = ApiVersioning.BASE + concrete(operation.path());
+		boolean imageWrite = (operation.method() == HttpMethod.POST && operation.path().equals("/menu/media/images"))
+				|| (operation.method() == HttpMethod.PUT && operation.path().equals("/menu/media/images/{imageId}"));
+		AbstractMockHttpServletRequestBuilder<?> request = imageWrite ? multipart(operation.method(), path)
+				: request(operation.method(), path);
+		request.header(HttpHeaders.AUTHORIZATION, bearer(token))
 				.header("Idempotency-Key", UUID.randomUUID())
 				.header(HttpHeaders.IF_MATCH, "\"rev-0\"");
-		if (operation.method() == HttpMethod.POST || operation.method() == HttpMethod.PATCH) {
+		if (!imageWrite && (operation.method() == HttpMethod.POST || operation.method() == HttpMethod.PATCH)) {
 			String body = permission.endsWith(":status") ? "{\"status\":\"ACTIVE\"}" : "{\"name\":\"x\"}";
 			request.contentType(MediaType.APPLICATION_JSON).content(body);
 		}

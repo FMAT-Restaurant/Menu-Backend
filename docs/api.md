@@ -1,13 +1,13 @@
 # Comportamiento de la API
 
-El contrato servido está en [`src/main/resources/static/openapi.yaml`](../src/main/resources/static/openapi.yaml) (`http://localhost:8080/openapi.yaml`). Es el bundle publicado [`docs/apis/menu/dist/openapi.yaml`](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/main/docs/apis/menu/dist/openapi.yaml) del repositorio de documentación, que es la fuente de verdad: no se edita a mano.
+El contrato servido está en [`src/main/resources/static/openapi.yaml`](../src/main/resources/static/openapi.yaml) (`http://localhost:8080/openapi.yaml`). Se obtiene del bundle generado en el repositorio de documentación mediante `syncOpenApi`.
 
 ## Sincronizar el contrato
 
 La versión del contrato se fija en [`gradle.properties`](../gradle.properties):
 
-- `menu.contract.version`: el `info.version` esperado (hoy `8.0.1`).
-- `menu.contract.ref`: tag o commit de Menu-Documentation del que se descarga (hoy el commit `566db96`, porque aún no hay tags).
+- `menu.contract.version` indica el `info.version` esperado, actualmente `8.0.2`.
+- `menu.contract.ref` identifica el tag o commit del que se descarga el bundle. [Bundle 8.0.2 en Menu-Documentation](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/0e9ca776825874555d899e7367451c6037b41227/docs/apis/menu/dist/openapi.yaml)
 
 ```bash
 ./gradlew syncOpenApi
@@ -17,7 +17,7 @@ La tarea descarga el bundle de ese `ref`, falla si su `info.version` no coincide
 
 ### Pruebas de contrato
 
-- `ContractValidation.conformsToContract()` (en `src/test/.../api/`) valida una respuesta de MockMvc contra el contrato servido: `.andExpect(conformsToContract())`. Solo valida la respuesta; la solicitud y la autenticación no se revisan.
+- Las pruebas de integración con MockMvc y Testcontainers validan automáticamente las respuestas de `/api/v1/menu/**` contra el contrato servido. El preflight `OPTIONS` y la descarga pública de archivos tienen sus propias aserciones. Los conflictos de dominio cuyo código se pospuso validan el resto de su esquema.
 - `OpenApiSpecTest` compara los `operationId` del contrato con los handlers registrados. Las operaciones sin implementar están en la lista `PENDING`; cada ticket que implementa una la quita de ahí. `/items` y `/items/{id}` se excluyen porque los sirve Inventario.
 
 ## Permisos

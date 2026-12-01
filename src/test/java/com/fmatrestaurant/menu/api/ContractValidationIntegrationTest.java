@@ -2,8 +2,11 @@ package com.fmatrestaurant.menu.api;
 
 import static com.fmatrestaurant.menu.api.ContractValidation.conformsToContract;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.awt.image.BufferedImage;
@@ -16,13 +19,19 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import com.fmatrestaurant.menu.TestcontainersConfiguration;
 import com.fmatrestaurant.menu.TestSecurityConfiguration;
@@ -31,10 +40,7 @@ import com.fmatrestaurant.menu.infrastructure.repository.CatalogEntryRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CatalogOfferRepository;
 import com.fmatrestaurant.menu.infrastructure.repository.CategoryRepository;
 
-/**
- * The responses that already follow the contract are validated against it with {@link ContractValidation}.
- * Requires Docker.
- */
+/** Integration coverage for the response validator and the documented pagination errors. Requires Docker. */
 @Import({ TestcontainersConfiguration.class, TestSecurityConfiguration.class })
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @AutoConfigureMockMvc
@@ -85,12 +91,27 @@ class ContractValidationIntegrationTest {
 
 	@Test
 	@DisplayName("Una respuesta que el contrato no declara no pasa la validación")
-	void rejectsAResponseTheContractDoesNotDeclare() throws Exception {
-		// The contract does not declare 422 for listMenuCategories: an invalid page must be caught.
-		var result = mockMvc.perform(get(ApiVersioning.BASE + "/menu/categories").param("page", "0")).andReturn();
+	void rejectsAResponseTheContractDoesNotDeclare() {
+		var result = mock(MvcResult.class);
+		var response = new MockHttpServletResponse();
+		response.setStatus(HttpStatus.METHOD_NOT_ALLOWED.value());
+		when(result.getRequest()).thenReturn(new MockHttpServletRequest("GET", ApiVersioning.BASE + "/menu/categories"));
+		when(result.getResponse()).thenReturn(response);
 
 		var contract = conformsToContract();
 		assertThrows(AssertionError.class, () -> contract.match(result));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/categories", "/entries", "/offers", "/recipes", "/recipes/%s/revisions" })
+	@DisplayName("Los listados documentan el 422 de paginación inválida")
+	void invalidPaginationConformsToTheContract(String resource) throws Exception {
+		String path = ApiVersioning.BASE + "/menu" + resource.formatted(UUID.randomUUID());
+		for (String parameter : new String[] { "page", "pageSize" }) {
+			mockMvc.perform(get(path).param(parameter, "0"))
+					.andExpect(status().isUnprocessableContent())
+					.andExpect(jsonPath("$.error.details.violations[0].path").value(parameter));
+		}
 	}
 
 	private static byte[] png() throws IOException {
