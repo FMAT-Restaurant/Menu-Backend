@@ -19,6 +19,7 @@ import com.atlassian.oai.validator.model.Request;
 import com.atlassian.oai.validator.report.LevelResolver;
 import com.atlassian.oai.validator.report.SimpleValidationReportFormat;
 import com.atlassian.oai.validator.report.ValidationReport;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
@@ -143,18 +144,25 @@ public final class ContractValidation {
 		try {
 			var mapper = new YAMLMapper();
 			var contract = mapper.readTree(servedContract());
-			var required = (ArrayNode) contract.requiredAt(
+			removeRequiredDomainCode(contract,
 					"/components/schemas/DomainConflictEnvelope/properties/error/required");
-			for (int i = 0; i < required.size(); i++) {
-				if ("code".equals(required.get(i).asText())) {
-					required.remove(i);
-					return mapper.writeValueAsString(contract);
-				}
-			}
-			throw new IllegalStateException("DomainConflictEnvelope must require error.code");
+			removeRequiredDomainCode(contract, "/components/responses/ResourceInUse/content/application~1json"
+					+ "/schema/properties/error/required");
+			return mapper.writeValueAsString(contract);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	private static void removeRequiredDomainCode(JsonNode contract, String pointer) {
+		var required = (ArrayNode) contract.requiredAt(pointer);
+		for (int i = 0; i < required.size(); i++) {
+			if ("code".equals(required.get(i).asText())) {
+				required.remove(i);
+				return;
+			}
+		}
+		throw new IllegalStateException("The domain conflict must require error.code at " + pointer);
 	}
 
 	/** Atlassian closes the partial allOf schema, which only adds the constraint on status. */
