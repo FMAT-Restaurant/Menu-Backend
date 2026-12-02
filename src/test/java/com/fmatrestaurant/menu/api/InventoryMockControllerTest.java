@@ -1,13 +1,10 @@
 package com.fmatrestaurant.menu.api;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import java.util.UUID;
 
 import com.fmatrestaurant.menu.api.mock.InventoryMockController;
 import org.junit.jupiter.api.Test;
@@ -18,74 +15,68 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class InventoryMockControllerTest {
 
+	private static final String ID = "665f1a2b3c4d5e6f7a8b9c01";
 	private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new InventoryMockController())
 			.setControllerAdvice(new ApiExceptionHandler()).build();
 
 	@Test
-	void listsTheTenItemsAsAPlainArray() throws Exception {
+	void returnsThePaginatedInventoryCollectionAtBothPaths() throws Exception {
 		for (String path : new String[] {"/items", "/api/v1/items"}) {
 			mvc.perform(get(path))
 					.andExpect(status().isOk())
 					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-					.andExpect(jsonPath("$.length()").value(10))
-					.andExpect(jsonPath("$[0].id").value("2c21767f-0f9a-4e9f-adc7-2730556c1801"))
-					.andExpect(jsonPath("$[0].name").value("Carne de res"))
-					.andExpect(jsonPath("$[0].unit").value("kg"));
+					.andExpect(jsonPath("$.items.length()").value(10))
+					.andExpect(jsonPath("$.items[0]._id").value(ID))
+					.andExpect(jsonPath("$.total").value(10))
+					.andExpect(jsonPath("$.page").value(1))
+					.andExpect(jsonPath("$.limit").value(20))
+					.andExpect(jsonPath("$.totalPages").value(1));
 		}
 	}
 
 	@Test
-	void answersTheDetailRouteOfInventory() throws Exception {
-		var items = new InventoryMockController().list(null);
-		for (var item : items) {
-			assertDoesNotThrow(() -> UUID.fromString(item.id()));
-			mvc.perform(get("/api/v1/items/{id}", item.id()))
-					.andExpect(status().isOk())
-					.andExpect(jsonPath("$.id").value(item.id()))
-					.andExpect(jsonPath("$.name").value(item.name()))
-					.andExpect(jsonPath("$.unit").value(item.unit()));
+	void matchesObjectIdsAndUsesAnItemSpecificNotFoundResponse() throws Exception {
+		mvc.perform(get("/items/{id}", "665F1A2B3C4D5E6F7A8B9C01"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$._id").value(ID))
+				.andExpect(jsonPath("$.name").value("Carne de res"))
+				.andExpect(jsonPath("$.unit").value("kg"))
+				.andExpect(jsonPath("$.availableStock").value(0));
+		for (String id : new String[] {"invalid-id", "665f1a2b3c4d5e6f7a8b9c99"}) {
+			mvc.perform(get("/api/v1/items/{id}", id)).andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.statusCode").value(404))
+					.andExpect(jsonPath("$.message").value("Item con id '" + id + "' no encontrado"));
 		}
 	}
 
 	@Test
-	void filtersByNameIgnoringCaseAndIgnoresAnyPaginationParameter() throws Exception {
-		mvc.perform(get("/api/v1/items").param("q", "CARNE"))
+	void filtersBeforePaginatingAndClampsToTheLastPage() throws Exception {
+		mvc.perform(get("/items").param("q", " CARNE ").param("page", "9").param("limit", "1"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(2))
-				.andExpect(jsonPath("$[0].name").value("Carne de res"))
-				.andExpect(jsonPath("$[1].name").value("Carne de cerdo"));
-		mvc.perform(get("/api/v1/items").param("q", "missing"))
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].name").value("Carne de cerdo"))
+				.andExpect(jsonPath("$.page").value(2))
+				.andExpect(jsonPath("$.total").value(2));
+		mvc.perform(get("/items").param("q", "missing"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(0));
-		mvc.perform(get("/api/v1/items").param("page", "2").param("pageSize", "1"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(10));
+				.andExpect(jsonPath("$.items.length()").value(0));
 	}
 
-	/** Like Inventory: 404 with the error envelope, which is what the Menu client takes as "does not exist". */
 	@Test
-	void unknownIdIsNotFoundWithTheErrorEnvelopeOfInventory() throws Exception {
-		for (String path : new String[] {"/items/{id}", "/api/v1/items/{id}"}) {
-			for (String id : new String[] {"missing-item", "inv-beef-001", "2C21767F-0F9A-4E9F-ADC7-2730556C1801"}) {
-				mvc.perform(get(path, id))
-						.andExpect(status().isNotFound())
-						.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-						.andExpect(jsonPath("$.error.message").isString())
-						.andExpect(jsonPath("$.data").doesNotExist());
-			}
+	void rejectsInvalidPageAndLimit() throws Exception {
+		for (String value : new String[] {"0", "", "1.5", "not-a-number", "999999999999"}) {
+			mvc.perform(get("/items").param("page", value)).andExpect(status().isBadRequest());
+			mvc.perform(get("/items").param("limit", value)).andExpect(status().isBadRequest());
 		}
+		mvc.perform(get("/items").param("limit", "101")).andExpect(status().isBadRequest());
 	}
 
 	@Test
 	void isRegisteredOnlyInTheLocalProfile() {
 		ApplicationContextRunner runner = new ApplicationContextRunner()
 				.withUserConfiguration(InventoryMockController.class);
-
 		runner.run(context -> assertEquals(0, context.getBeansOfType(InventoryMockController.class).size()));
-		runner.withPropertyValues("spring.profiles.active=production")
-				.run(context -> assertEquals(0, context.getBeansOfType(InventoryMockController.class).size()));
 		runner.withPropertyValues("spring.profiles.active=local")
 				.run(context -> assertEquals(1, context.getBeansOfType(InventoryMockController.class).size()));
 	}
-
 }

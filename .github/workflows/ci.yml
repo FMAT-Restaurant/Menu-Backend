@@ -172,7 +172,7 @@ jobs:
       - name: Start Menu with PostgreSQL and RabbitMQ
         run: |
           docker network create restaurant-network
-          docker compose up -d --no-build
+          docker compose --profile local-broker up -d --no-build
           # /openapi.yaml no requiere credencial; las rutas de /api/v1/menu responden 401 sin token (BE-13).
           timeout 120 bash -c 'until curl -sf -o /dev/null http://localhost:8080/openapi.yaml; do sleep 2; done'
 
@@ -210,28 +210,101 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Versión y ref (tag o commit de Menu-Documentation) fijados en gradle.properties.
-      - name: Read pinned contract version
-        run: |
-          echo "CONTRACT_VERSION=$(grep '^menu.contract.version=' gradle.properties | cut -d= -f2)" >> "$GITHUB_ENV"
-          echo "CONTRACT_REF=$(grep '^menu.contract.ref=' gradle.properties | cut -d= -f2)" >> "$GITHUB_ENV"
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
 
-      - name: Download published contract
+      - name: Compare with pinned contracts
         run: |
-          mkdir -p build/contract
-          curl -fsSL -o build/contract/published.yaml \
-            "https://raw.githubusercontent.com/FMAT-Restaurant/Menu-Documentation/${CONTRACT_REF}/docs/apis/menu/dist/openapi.yaml"
-          grep -qx "  version: ${CONTRACT_VERSION}" build/contract/published.yaml \
-            || { echo "::error::El contrato publicado en ${CONTRACT_REF} no es la versión ${CONTRACT_VERSION}"; exit 1; }
-
-      # Falla ante cualquier diferencia entre el contrato publicado y el servido.
-      - name: Compare with oasdiff
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work tufin/oasdiff:v1.39.0 \
-            diff build/contract/published.yaml src/main/resources/static/openapi.yaml --fail-on-diff
+          ./gradlew syncOpenApi
+          git diff --exit-code -- src/main/resources/static/openapi.yaml
 
       - name: Lint with Redocly
         run: npx --yes @redocly/cli@2.79.0 lint src/main/resources/static/openapi.yaml
+
+  contract-latest:
+    name: Contract (OpenAPI latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Resolve documentation main
+        id: documentation
+        shell: bash
+        run: |
+          ref=$(git ls-remote --exit-code https://github.com/FMAT-Restaurant/Menu-Documentation.git refs/heads/main | cut -f1)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and compare candidate
+        id: candidate
+        env:
+          DOCUMENTATION_SHA: ${{ steps.documentation.outputs.sha }}
+        run: |
+          ./gradlew generateOpenApiCandidate -Pmenu.contract.candidateRef="$DOCUMENTATION_SHA"
+          candidate=build/contract/candidate/openapi.yaml
+          served=src/main/resources/static/openapi.yaml
+          if cmp -s "$candidate" "$served"; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+            cp "$candidate" "$served"
+          fi
+
+      - name: Lint candidate with Redocly
+        id: lint
+        if: steps.candidate.outputs.changed == 'true'
+        run: npx --yes @redocly/cli@2.79.0 lint src/main/resources/static/openapi.yaml
+
+      - name: Test API against candidate
+        id: api-tests
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' && steps.candidate.outputs.changed == 'true' }}
+        run: ./gradlew test --tests 'com.fmatrestaurant.menu.api.*'
+
+      - name: Upload candidate and test results
+        if: ${{ !cancelled() && steps.candidate.outputs.changed == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: openapi-candidate-${{ steps.documentation.outputs.sha }}
+          path: |
+            build/contract/candidate/openapi.yaml
+            build/test-results/test/TEST-*.xml
+          retention-days: 14
+
+      - name: Summarize contract check
+        if: always()
+        env:
+          DOCUMENTATION_SHA: ${{ steps.documentation.outputs.sha }}
+          CANDIDATE_CHANGED: ${{ steps.candidate.outputs.changed }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          TEST_OUTCOME: ${{ steps.api-tests.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo '### OpenAPI de Menu-Documentation'
+            printf '\n- SHA: `%s`\n' "${DOCUMENTATION_SHA:-sin resolver}"
+            printf -- '- Estado del chequeo: `%s`\n' "$JOB_STATUS"
+            case "$CANDIDATE_CHANGED" in
+              false) echo '- El candidato coincide con el contrato fijado.' ;;
+              true) printf -- '- El candidato cambió. Redocly: `%s`. Pruebas API: `%s`.\n' "$LINT_OUTCOME" "$TEST_OUTCOME" ;;
+              *) echo '- No se completó la comparación del candidato.' ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
 
 
   # ----------------------------------------------------------------------------

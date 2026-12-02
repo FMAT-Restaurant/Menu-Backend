@@ -6,12 +6,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
 
@@ -19,13 +18,10 @@ import com.fmatrestaurant.menu.domain.model.InventoryItem;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import tools.jackson.databind.json.JsonMapper;
+
 /**
- * Real HTTP server shaped like the external Inventory contract ({@code GET /items/{id}}, answered with a flat
- * {@code {id, name, unit}} object), so the tests exercise the actual client of the backend.
- * It records every request and can be told to fail or to answer slowly. An article that does not exist is
- * answered like Inventory does: {@code 404} with the error envelope. The item collection ({@code GET /items},
- * filtered by {@code q}) answers too, because the client queries it to confirm that a {@code 404} came from the
- * item route and not from a wrong base URL.
+ * HTTP stub for the Inventory detail route, including the NestJS error format and recorded requests.
  */
 public final class InventoryStub {
 
@@ -34,6 +30,7 @@ public final class InventoryStub {
 
 	/** A slow answer waits until the next {@link #reset()}, so it always exceeds this timeout. */
 	private static final String TIMEOUT = "1s";
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final HttpServer server;
 
@@ -45,9 +42,7 @@ public final class InventoryStub {
 
 	private volatile String failureBody;
 
-	private volatile int collectionFailureStatus;
-
-	private volatile String collectionFailureBody;
+	private volatile String lastAuthorization;
 
 	/** Open (count 0) while requests are answered right away; {@link #answerSlowly()} closes it. */
 	private volatile CountDownLatch slowAnswers = new CountDownLatch(0);
@@ -58,7 +53,7 @@ public final class InventoryStub {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		server.createContext("/items", this::handle);
+		server.createContext("/", this::handle);
 		// A slow answer must not hold back the requests of the next test.
 		server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
 		server.start();
@@ -69,6 +64,7 @@ public final class InventoryStub {
 		registry.add("menu.inventory.base-url",
 				INSTANCE::baseUrl);
 		registry.add("menu.inventory.timeout", () -> TIMEOUT);
+		registry.add("menu.inventory.signing-key", () -> "inventory-test-key-abcdefghijklmnopqrstuvwxyz");
 	}
 
 	public String baseUrl() {
@@ -80,13 +76,13 @@ public final class InventoryStub {
 		items.clear();
 		requests.clear();
 		failureStatus = 0;
-		collectionFailureStatus = 0;
+		lastAuthorization = null;
 		// Also releases the slow answers still waiting, so they do not outlive their test.
 		slowAnswers.countDown();
 	}
 
 	public InventoryItem add(String name, String unit) {
-		return add(new InventoryItem("INV-" + UUID.randomUUID(), name, unit));
+		return add(new InventoryItem(UUID.randomUUID().toString().replace("-", "").substring(0, 24), name, unit));
 	}
 
 	public InventoryItem add(InventoryItem item) {
@@ -100,13 +96,8 @@ public final class InventoryStub {
 		failureBody = body;
 	}
 
-	/**
-	 * Every following request for the item collection ({@code /items}) is answered with this status and body,
-	 * as a server that does not serve Inventory at the base URL would.
-	 */
-	public void failCollection(int status, String body) {
-		collectionFailureStatus = status;
-		collectionFailureBody = body;
+	public String lastAuthorization() {
+		return lastAuthorization;
 	}
 
 	/** Every following request waits until the next {@link #reset()}, after the timeout of the client. */
@@ -124,6 +115,7 @@ public final class InventoryStub {
 	}
 
 	private void handle(HttpExchange exchange) throws IOException {
+		lastAuthorization = exchange.getRequestHeaders().getFirst("Authorization");
 		String query = exchange.getRequestURI().getRawQuery();
 		requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath()
 				+ (query == null ? "" : "?" + query));
@@ -132,47 +124,27 @@ public final class InventoryStub {
 		} catch (InterruptedException _) {
 			Thread.currentThread().interrupt();
 		}
-		if ("/items".equals(exchange.getRequestURI().getPath())) {
-			collection(exchange);
+		String path = exchange.getRequestURI().getPath().replaceFirst("^/api/v1/inventory/", "/");
+		String itemPrefix = "/items/";
+		if (!"GET".equals(exchange.getRequestMethod()) || !path.startsWith(itemPrefix)) {
+			send(exchange, 404, "{\"statusCode\":404,\"message\":\"Endpoint not modeled\"}");
 			return;
 		}
 		if (failureStatus != 0) {
 			send(exchange, failureStatus, failureBody);
 			return;
 		}
-		String itemPrefix = "/items/";
-		if ("GET".equals(exchange.getRequestMethod())
-				&& exchange.getRequestURI().getPath().startsWith(itemPrefix)) {
-			String id = exchange.getRequestURI().getPath().substring(itemPrefix.length());
-			InventoryItem item = items.stream().filter(candidate -> id.equals(candidate.id())).findFirst().orElse(null);
-			if (item == null) {
-				send(exchange, 404, "{\"error\": {\"message\": \"No se encontró el recurso solicitado.\"}}");
-			} else {
-				send(exchange, 200, "{\"id\": \"%s\", \"name\": \"%s\", \"unit\": \"%s\"}"
-						.formatted(item.id(), item.name(), item.unit()));
-			}
-			return;
+		String id = path.substring(itemPrefix.length());
+		InventoryItem item = items.stream().filter(candidate -> id.equals(candidate.id())
+				|| (id.matches("[0-9a-fA-F]{24}") && id.equalsIgnoreCase(candidate.id())))
+				.findFirst().orElse(null);
+		if (item == null) {
+			send(exchange, 404, JSON.writeValueAsString(Map.of("statusCode", 404,
+					"message", "Item con id '" + id + "' no encontrado", "error", "Not Found")));
+		} else {
+			send(exchange, 200, JSON.writeValueAsString(Map.of("_id", item.id(), "name", item.name(),
+					"unit", item.unit(), "availableStock", 20, "status", "OPTIMO")));
 		}
-		send(exchange, 501, "{\"error\": {\"message\": \"Endpoint not modeled\"}}");
-	}
-
-	private void collection(HttpExchange exchange) throws IOException {
-		if (collectionFailureStatus != 0) {
-			send(exchange, collectionFailureStatus, collectionFailureBody);
-			return;
-		}
-		if (!"GET".equals(exchange.getRequestMethod())) {
-			send(exchange, 501, "{\"error\": {\"message\": \"Endpoint not modeled\"}}");
-			return;
-		}
-		String query = exchange.getRequestURI().getQuery();
-		String q = query != null && query.startsWith("q=") ? query.substring(2).toLowerCase(Locale.ROOT) : "";
-		String body = items.stream()
-				.filter(item -> item.name().toLowerCase(Locale.ROOT).contains(q))
-				.map(item -> "{\"id\": \"%s\", \"name\": \"%s\", \"unit\": \"%s\"}"
-						.formatted(item.id(), item.name(), item.unit()))
-				.collect(Collectors.joining(", ", "[", "]"));
-		send(exchange, 200, body);
 	}
 
 	private static void send(HttpExchange exchange, int status, String body) throws IOException {

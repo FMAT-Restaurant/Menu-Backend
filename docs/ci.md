@@ -6,7 +6,8 @@ El pipeline vive en [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) y 
 | --- | -------- | ------ |
 | `Test (Java 25)` | Pruebas JUnit con Testcontainers (PostgreSQL y RabbitMQ), cobertura JaCoCo, Checkstyle, análisis SonarQube (solo si existe `SONAR_TOKEN`). | Siempre |
 | `Performance (k6)` | Levanta Menu con Compose (perfil `local`), siembra un catálogo y ejecuta [`k6/catalog.js`](../k6/catalog.js) contra los RNF de rendimiento. | Siempre, tras `Test (Java 25)` |
-| `Contract (OpenAPI)` | Descarga el contrato publicado en el `ref` de `gradle.properties`, comprueba su versión, lo compara con el servido con oasdiff (`diff --fail-on-diff`) y valida el servido con `redocly lint`. | Siempre |
+| `Contract (OpenAPI)` | Regenera el contrato servido a partir de las versiones fijadas de Menú e Inventario, verifica que coincida con el archivo versionado y ejecuta `redocly lint`. | Siempre |
+| `Contract (OpenAPI latest)` | Genera un candidato con el SHA de `main` de Menu-Documentation e Inventario fijado. Si el YAML cambia, ejecuta Redocly y las pruebas de la API y adjunta el candidato y los reportes JUnit. | Domingos y ejecución manual |
 | `Build and Push Docker Image` | Construye la imagen del [`Dockerfile`](../Dockerfile) y la publica en `ghcr.io/fmat-restaurant/menu-backend` con las etiquetas `latest` y el SHA del commit. | Solo push a `main`, si `test`, `performance` y `contract` pasan |
 
 Reproducir la verificación localmente:
@@ -16,6 +17,8 @@ Reproducir la verificación localmente:
 ```
 
 `Test (Java 25)` y `Contract (OpenAPI)` deben ser checks requeridos en la protección de `main` (*Settings > Branches*); quien administre el repositorio los agrega ahí.
+
+El resumen de `Contract (OpenAPI latest)` muestra el SHA comprobado y el resultado. Para adoptar el candidato, abre un PR con `menu.contract.ref` y `menu.contract.version` actualizados y el YAML regenerado con `./gradlew syncOpenApi`.
 
 ## Cobertura con JaCoCo
 
@@ -68,7 +71,7 @@ Ejecutarlo localmente (sin instalar k6):
 
 ```bash
 docker network create restaurant-network   # una sola vez
-POSTGRES_PASSWORD=perf SPRING_PROFILES_ACTIVE=local INVENTORY_BASE_URL=http://localhost:8080 docker compose up -d --build
+POSTGRES_PASSWORD=perf SPRING_PROFILES_ACTIVE=local INVENTORY_BASE_URL=http://localhost:8080 docker compose --profile local-broker up -d --build
 docker run --rm --network menu-backend_default -v "$PWD/k6:/k6" grafana/k6 run \
   -e BASE_URL=http://api:8080 -e NOMINAL_DURATION=2m /k6/catalog.js
 ```

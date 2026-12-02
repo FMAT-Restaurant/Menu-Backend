@@ -27,7 +27,7 @@ import com.fmatrestaurant.menu.application.service.CategoryService;
 @ActiveProfiles("local")
 class InventoryMockRoutingTest {
 
-	private static final String ID = "2c21767f-0f9a-4e9f-adc7-2730556c1801";
+	private static final String ID = "665f1a2b3c4d5e6f7a8b9c01";
 
 	@Autowired
 	private MockMvc mvc;
@@ -38,14 +38,14 @@ class InventoryMockRoutingTest {
 	@Test
 	void theDetailRouteIsServedWithAndWithoutTheVersionPrefix() throws Exception {
 		for (String path : new String[] {"/items/{id}", "/api/v1/items/{id}"}) {
-			mvc.perform(get(path, ID)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(ID));
+			mvc.perform(get(path, ID)).andExpect(status().isOk()).andExpect(jsonPath("$._id").value(ID));
 			mvc.perform(get(path, "missing")).andExpect(status().isNotFound())
-					.andExpect(jsonPath("$.error.message").isString());
+					.andExpect(jsonPath("$.message").value("Item con id 'missing' no encontrado"));
 		}
 	}
 
 	@Test
 	void theListRouteIsServedWithoutTheVersionPrefix() throws Exception {
-		mvc.perform(get("/items")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+		mvc.perform(get("/items")).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(10));
 	}
 }

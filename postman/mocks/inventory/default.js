@@ -1,32 +1,63 @@
-// Local Inventory endpoints, including GET /items/{id}, the route Menu's client calls.
 const http = require('http');
+
 const items = [
-  { id: '2c21767f-0f9a-4e9f-adc7-2730556c1801', name: 'Carne Molida Res 80/20', unit: 'g' },
-  // Compatibility fixtures: Menu preserves opaque identifiers received from Inventory.
-  { id: 'INV-beef-001', name: 'Beef patty', unit: 'unit' },
-  { id: '000042', name: 'Bun', unit: 'unit' },
-  { id: '5c67b890-1a2b-4d3e-8f9a-0b1c2d3e4f5a', name: 'Potatoes', unit: 'g' }
-];
-http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  res.setHeader('Content-Type', 'application/json');
-  const itemPrefix = '/api/v1/items/';
-  if (req.method === 'GET' && url.pathname.startsWith(itemPrefix)) {
-    const id = decodeURIComponent(url.pathname.slice(itemPrefix.length));
-    const item = items.find(candidate => candidate.id === id);
+  ['Carne de res', 'kg'],
+  ['Pollo', 'kg'],
+  ['Carne de cerdo', 'kg'],
+  ['Arroz', 'kg'],
+  ['Frijol', 'kg'],
+  ['Tomate', 'kg'],
+  ['Cebolla', 'kg'],
+  ['Queso', 'kg'],
+  ['Leche', 'L'],
+  ['Huevo', 'unit']
+].map(([name, unit], index) => ({ _id: `665f1a2b3c4d5e6f7a8b9c${String(index + 1).padStart(2, '0')}`, name, unit }));
+
+function reply(response, statusCode, body) {
+  response.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+function positiveInt(value, fallback) {
+  if (value === null) return fallback;
+  return /^\d+$/.test(value) && Number(value) <= 2147483647 ? Number(value) : 0;
+}
+
+http.createServer((request, response) => {
+  const url = new URL(request.url, 'http://localhost');
+  const path = url.pathname.replace(/^\/api\/v1(?=\/)/, '');
+  const detail = /^\/items\/([^/]+)$/.exec(path);
+  if (request.method === 'GET' && detail) {
+    let id;
+    try {
+      id = decodeURIComponent(detail[1]);
+    } catch {
+      reply(response, 400, { statusCode: 400, message: 'Invalid encoded id', error: 'Bad Request' });
+      return;
+    }
+    const item = items.find(candidate => candidate._id === id.toLowerCase());
     if (item) {
-      res.end(JSON.stringify(item));
+      reply(response, 200, { ...item, isActive: true, availableStock: 0, status: 'CRITICO' });
     } else {
-      res.writeHead(404);
-      res.end(JSON.stringify({ error: { message: 'No se encontró el recurso solicitado.' } }));
+      reply(response, 404, { statusCode: 404, message: `Item con id '${id}' no encontrado`, error: 'Not Found' });
     }
     return;
   }
-  if (req.method !== 'GET' || url.pathname !== '/api/v1/items') {
-    res.writeHead(501);
-    res.end(JSON.stringify({ error: 'Endpoint not modeled' }));
+  if (request.method !== 'GET' || path !== '/items') {
+    reply(response, 404, { statusCode: 404, message: 'Endpoint not modeled', error: 'Not Found' });
     return;
   }
-  const query = (url.searchParams.get('q') || '').toLowerCase();
-  res.end(JSON.stringify(items.filter(item => item.name.toLowerCase().includes(query))));
-}).listen(process.env.PORT);
+
+  const requestedPage = positiveInt(url.searchParams.get('page'), 1);
+  const limit = positiveInt(url.searchParams.get('limit'), 20);
+  if (!requestedPage || !limit || limit > 100) {
+    reply(response, 400, { statusCode: 400, message: 'Invalid page or limit', error: 'Bad Request' });
+    return;
+  }
+  const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const matches = items.filter(item => item.name.toLowerCase().includes(q));
+  const total = matches.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(requestedPage, totalPages);
+  reply(response, 200, { items: matches.slice((page - 1) * limit, page * limit), total, page, limit, totalPages });
+}).listen(Number(process.env.PORT || 4500));

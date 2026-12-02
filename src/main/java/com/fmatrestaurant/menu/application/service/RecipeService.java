@@ -2,9 +2,9 @@ package com.fmatrestaurant.menu.application.service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fmatrestaurant.menu.application.EventPublisher;
@@ -240,7 +240,7 @@ public class RecipeService {
 		if (lines == null || lines.isEmpty()) {
 			throw new InvalidFieldException("/ingredients", "A recipe must have at least one ingredient");
 		}
-		Map<String, InventoryItem> items = new HashMap<>();
+		Set<String> items = new HashSet<>();
 		List<ComponentIngredient> result = new ArrayList<>();
 		for (int i = 0; i < lines.size(); i++) {
 			IngredientData line = lines.get(i);
@@ -248,25 +248,23 @@ public class RecipeService {
 				if (line == null) {
 					throw new InvalidFieldException("", "The ingredient is required");
 				}
-				if (items.containsKey(line.inventoryItemId())) {
-					throw new InvalidFieldException("/inventoryItemId",
-							"The inventory item " + line.inventoryItemId() + " is repeated in the recipe");
+				String id = line.inventoryItemId();
+				if (id == null || id.isBlank()) {
+					throw new InvalidFieldException("/inventoryItemId", "The inventory item id is required");
 				}
-				result.add(new ComponentIngredient(inventoryItem(line.inventoryItemId(), items), line.quantity()));
+				if (!items.add(InventoryItem.referenceKey(id))) {
+					throw new InvalidFieldException("/inventoryItemId",
+							"The inventory item " + id + " is repeated in the recipe");
+				}
+				InventoryItem item = inventoryClient.find(id).orElseThrow(() -> new InvalidFieldException(
+						"/inventoryItemId", "The inventory item " + id + " does not exist"));
+				result.add(new ComponentIngredient(item, line.quantity()));
 			}
 			catch (InvalidFieldException e) {
 				throw e.prefixed("/ingredients/" + i);
 			}
 		}
 		return result;
-	}
-
-	private InventoryItem inventoryItem(String id, Map<String, InventoryItem> items) {
-		if (id == null || id.isBlank()) {
-			throw new InvalidFieldException("/inventoryItemId", "The inventory item id is required");
-		}
-		return items.computeIfAbsent(id, key -> inventoryClient.find(key).orElseThrow(
-				() -> new InvalidFieldException("/inventoryItemId", "The inventory item " + key + " does not exist")));
 	}
 
 }

@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import com.fmatrestaurant.menu.application.exception.InventoryItemNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -61,8 +60,7 @@ public class ApiExceptionHandler {
 	private static final String NOT_FOUND = "The requested resource was not found.";
 
 	@ExceptionHandler({ CatalogEntryNotFoundException.class, CatalogOfferNotFoundException.class,
-			CategoryNotFoundException.class, ImageNotFoundException.class, RecipeNotFoundException.class,
-			InventoryItemNotFoundException.class })
+			CategoryNotFoundException.class, ImageNotFoundException.class, RecipeNotFoundException.class })
 	ResponseEntity<ErrorEnvelope> notFound(RuntimeException e) {
 		return error(HttpStatus.NOT_FOUND, e.getMessage());
 	}

@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -34,8 +35,6 @@ import io.swagger.v3.parser.OpenAPIV3Parser;
 @SpringBootTest
 @AutoConfigureMockMvc
 class OpenApiSpecTest {
-
-	private static final String CONTRACT_VERSION = "8.0.2";
 
 	/**
 	 * Operations of the contract that are not implemented yet. Each Feature ticket removes its own when it
@@ -56,11 +55,12 @@ class OpenApiSpecTest {
 	private RequestMappingHandlerMapping handlerMapping;
 
 	@Test
-	@DisplayName("GET /openapi.yaml sirve el bundle autocontenido del contrato " + CONTRACT_VERSION)
+	@DisplayName("GET /openapi.yaml sirve el bundle autocontenido del classpath")
 	void servesTheCurrentContractBundle() throws Exception {
+		byte[] expected = new ClassPathResource("static/openapi.yaml").getContentAsByteArray();
 		mockMvc.perform(get("/openapi.yaml"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(Matchers.containsString("version: " + CONTRACT_VERSION)))
+				.andExpect(content().bytes(expected))
 				.andExpect(content().string(Matchers.not(Matchers.containsString(".yaml#"))));
 	}
 

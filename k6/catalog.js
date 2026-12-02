@@ -19,7 +19,7 @@ const RUN = Date.now().toString(36);
 const UNCATEGORIZED = '__uncategorized__';
 const WORDS = ['tacos', 'pollo', 'res', 'cerdo', 'queso', 'arroz', 'frijol', 'huevo', 'salsa', 'tortilla'];
 // Artículo del mock de Inventario (InventoryMockController, perfil local).
-const ITEM = '2c21767f-0f9a-4e9f-adc7-2730556c1802';
+const ITEM = '665f1a2b3c4d5e6f7a8b9c02';
 // PNG de 1x1 px: Menu exige imagen en entradas y ofertas.
 const PNG = encoding.b64decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
