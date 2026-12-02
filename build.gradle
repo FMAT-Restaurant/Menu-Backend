@@ -2,7 +2,7 @@ plugins {
 	id 'java'
 	id 'checkstyle'
 	id 'jacoco'
-	id 'org.springframework.boot' version '4.1.2'
+	id 'org.springframework.boot' version '4.2.0'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -30,7 +30,7 @@ dependencies {
 	implementation 'com.twelvemonkeys.imageio:imageio-webp:3.15.3'
 	// Genera la carta imprimible en PDF.
 	implementation 'com.github.librepdf:openpdf:3.0.6'
-	implementation 'com.drewnoakes:metadata-extractor:2.19.0'
+	implementation 'com.drewnoakes:metadata-extractor:2.22.0'
 	runtimeOnly 'com.github.librepdf:openpdf-fonts-extra:3.0.6'
 	runtimeOnly 'org.postgresql:postgresql'
 	// Extrae el texto y las imágenes del PDF en las pruebas.
