@@ -32,7 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Grants a request with a readable credential when its permissions include every permission its operation
- * requires, or {@code "*"}. A request without a credential is answered 401 by the entry point.
+ * requires, or {@code "*"}. A public operation, which requires no permission, is granted with or without a
+ * credential. Any other request without a credential is answered 401 by the entry point.
  */
 @Component
 public class PermissionAuthorizationManager implements AuthorizationManager<RequestAuthorizationContext> {
@@ -49,6 +50,11 @@ public class PermissionAuthorizationManager implements AuthorizationManager<Requ
 	@Override
 	public AuthorizationResult authorize(Supplier<? extends Authentication> authentication,
 			RequestAuthorizationContext context) {
+		HttpServletRequest request = context.getRequest();
+		Optional<Rule> rule = apiPath(request).flatMap(path -> OperationPermissions.find(request.getMethod(), path));
+		if (rule.isPresent() && rule.get().permissions().isEmpty()) {
+			return new AuthorizationDecision(true);
+		}
 		Authentication current = authentication.get();
 		if (current == null || !current.isAuthenticated() || !(current.getPrincipal() instanceof BearerPrincipal)) {
 			return new AuthorizationDecision(false);
@@ -58,8 +64,6 @@ public class PermissionAuthorizationManager implements AuthorizationManager<Requ
 		if (granted.contains(CredentialPermissions.ALL)) {
 			return new AuthorizationDecision(true);
 		}
-		HttpServletRequest request = context.getRequest();
-		Optional<Rule> rule = apiPath(request).flatMap(path -> OperationPermissions.find(request.getMethod(), path));
 		// A route without an operation has no handler and changes nothing: it goes on to its 404 or 400.
 		// OperationPermissionsContractTest makes sure every handler has a rule.
 		return new AuthorizationDecision(rule.isEmpty() || granted.containsAll(required(rule.get(), request)));

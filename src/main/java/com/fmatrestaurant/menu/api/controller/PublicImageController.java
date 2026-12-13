@@ -25,7 +25,7 @@ import com.fmatrestaurant.menu.domain.model.Image;
  * The files of the images, public: no permission nor token, so a browser can show them with {@code <img src>}.
  * They live in the API with its common prefixes, next to the image ({@code /api/v1/menu/media/images/{id}/file}),
  * and {@code url} and {@code thumbnailUrl} of every response point here. The contract does not define this route;
- * getMenuImage ({@code GET /api/v1/menu/media/images/{imageId}}) keeps requiring {@code menu:images:write}.
+ * getMenuImage ({@code GET /api/v1/menu/media/images/{imageId}}) is public as well, by its contract.
  */
 @MenuApi(PublicImageController.IMAGES)
 public class PublicImageController {

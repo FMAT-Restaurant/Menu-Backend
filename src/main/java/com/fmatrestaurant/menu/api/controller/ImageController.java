@@ -42,8 +42,8 @@ public class ImageController {
 	}
 
 	/**
-	 * getMenuImage: the image and its current ETag, to send in If-Match when the file is replaced. It requires
-	 * {@code menu:images:write}; clients show images from the public {@code url} ({@link PublicImageController}).
+	 * getMenuImage: the image and its current ETag, to send in If-Match when the file is replaced. It is public, without
+	 * token nor permissions; clients show images from the public {@code url} ({@link PublicImageController}).
 	 * Spring answers 304 when If-None-Match matches the ETag of the response.
 	 */
 	@GetMapping("/{imageId}")

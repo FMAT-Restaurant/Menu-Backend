@@ -79,6 +79,8 @@ class OperationPermissionsContractTest {
 		assertTrue(mismatches.isEmpty(), () -> "Permissions that differ from the contract: " + mismatches);
 		assertEquals(operations.size(), OperationPermissions.RULES.size(), "Rules that the contract does not define");
 		assertEquals(13, distinct.size(), () -> "Permissions of the contract: " + distinct);
+		assertTrue(operations.values().stream().filter(operation -> operation.permissions().isEmpty())
+				.allMatch(ContractOperation::isPublic), "Operations without permissions must declare security: []");
 		OperationPermissions.RULES.stream().filter(rule -> rule.kind() != Kind.FIXED).forEach(rule -> assertEquals(2,
 				rule.permissions().size(), () -> rule + " must hold the management and the status permission"));
 	}
@@ -112,6 +114,13 @@ class OperationPermissionsContractTest {
 	void onlyItsPermissionReachesEachOperation() throws Exception {
 		List<String> failures = new ArrayList<>();
 		for (ContractOperation operation : contractOperations().values()) {
+			if (operation.permissions().isEmpty()) {
+				int anonymous = perform(operation, "", TestTokens.NONE);
+				if (anonymous == 401 || anonymous == 403) {
+					failures.add(operation + " is public, without permissions -> " + anonymous);
+				}
+				continue;
+			}
 			List<String> grants = operation.permissions().size() == 1 ? List.copyOf(operation.permissions())
 					: List.of(operation.permissions().stream().filter(p -> p.endsWith(":write")).findFirst()
 							.orElseThrow(), operation.permissions().stream().filter(p -> p.endsWith(":status"))
@@ -161,8 +170,10 @@ class OperationPermissionsContractTest {
 				if (declared instanceof List<?> list) {
 					list.forEach(permission -> permissions.add(String.valueOf(permission)));
 				}
+				List<?> security = entry.getValue().getSecurity();
 				operations.put(entry.getValue().getOperationId(), new ContractOperation(
-						HttpMethod.valueOf(entry.getKey().name()), path, Set.copyOf(permissions)));
+						HttpMethod.valueOf(entry.getKey().name()), path, Set.copyOf(permissions),
+						security != null && security.isEmpty()));
 			}
 		});
 		return operations;
@@ -173,7 +184,7 @@ class OperationPermissionsContractTest {
 		return path.replace("{revision}", "1").replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
 	}
 
-	private record ContractOperation(HttpMethod method, String path, Set<String> permissions) {
+	private record ContractOperation(HttpMethod method, String path, Set<String> permissions, boolean isPublic) {
 
 		@Override
 		public String toString() {

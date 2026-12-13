@@ -40,7 +40,7 @@ import com.jayway.jsonpath.JsonPath;
 
 /**
  * #87: the image files are public, without permissions nor token, so a browser shows them with {@code <img src>};
- * getMenuImage keeps requiring {@code menu:images:write}. No default token is added here: every request sends
+ * getMenuImage is public too, by contract 10.0.0. No default token is added here: every request sends
  * exactly the credential it shows. Requires Docker.
  */
 @Import(TestcontainersConfiguration.class)
@@ -113,14 +113,14 @@ class PublicImageApiIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("getMenuImage sigue exigiendo menu:images:write")
-	void getMenuImageStillRequiresItsPermission() throws Exception {
+	@DisplayName("getMenuImage es público: responde sin token y con cualquier permiso")
+	void getMenuImageIsPublic() throws Exception {
 		String path = "/api/v1/menu/media/images/" + imageId;
 
-		mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+		mockMvc.perform(get(path)).andExpect(status().isOk());
+		mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(TestTokens.NONE)))
+				.andExpect(status().isOk());
 		mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(TestTokens.CATALOG)))
-				.andExpect(status().isForbidden());
-		mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(TestTokens.with("menu:images:write"))))
 				.andExpect(status().isOk());
 	}
 
