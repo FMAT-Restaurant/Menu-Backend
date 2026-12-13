@@ -12,6 +12,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
 /**
  * The permissions each operation of the Menu API requires, as its {@code x-required-permission} in the
  * contract declares them (RF-GEN-01.CA1, CA5). {@code OperationPermissionsContractTest} keeps both in sync.
+ * A public operation ({@code security: []} and an empty {@code x-required-permission}) has a rule without
+ * permissions, and needs no credential.
  * Paths are relative to {@code /api/v1}.
  */
 public final class OperationPermissions {
@@ -85,7 +87,7 @@ public final class OperationPermissions {
 			fixed(HttpMethod.GET, RECIPE + "/revisions", RECIPES_READ),
 			fixed(HttpMethod.GET, RECIPE + "/revisions/{revision}", RECIPES_READ),
 			fixed(HttpMethod.POST, "/menu/media/images", IMAGES_WRITE),
-			fixed(HttpMethod.GET, IMAGE, IMAGES_WRITE),
+			publicOperation(HttpMethod.GET, IMAGE),
 			fixed(HttpMethod.PUT, IMAGE, IMAGES_WRITE));
 
 	private OperationPermissions() {
@@ -102,6 +104,10 @@ public final class OperationPermissions {
 		return RULES.stream()
 				.filter(rule -> rule.method().name().equals(effective) && rule.pattern().matches(container))
 				.findFirst();
+	}
+
+	private static Rule publicOperation(HttpMethod method, String path) {
+		return new Rule(method, path, Set.of(), Kind.FIXED);
 	}
 
 	private static Rule fixed(HttpMethod method, String path, String permission) {

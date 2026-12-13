@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: API de Menu y referencia externa de Inventario
-  version: 8.0.2
+  version: 10.0.0
   description: |-
     Contrato HTTP del servicio Menu, alineado con la ERS 3.3.0, con referencias a las consultas externas de Inventario. Las operaciones de Menu se organizan por recurso bajo el prefijo /menu y sus rutas son relativas a una URL base que termina en /api/v1; el contrato no define el host de despliegue. El frontend llama directamente al microservicio de Inventario para /items y /items/{id}; el backend de Menu no implementa esas rutas. Las respuestas de Inventario identifican cada artículo con _id. En el contrato de Menu, InventoryItem.id e inventoryItemId son strings opacos sin formato impuesto.
 
-    Permisos. La credencial Bearer es un JWT emitido por un servicio externo que incluye la lista permissions con valores de formato modulo:recurso:accion. Cada operación declara en x-required-permission los permisos que exige; sin el permiso requerido se responde 403 sin aplicar cambios. En PATCH /menu/entries/{entryId} y PATCH /menu/offers/{offerId} la lista contiene el permiso de gestión y el de estado: un cuerpo sin cambios de estado exige el de gestión, uno con solo cambios de estado exige el de estado y uno que los mezcla exige ambos. Menu no autentica a quien solicita ni asigna permisos.
+    Permisos de Menu. La credencial Bearer es un JWT emitido por un servicio externo que incluye la lista permissions con valores de formato modulo:recurso:accion. Las operaciones protegidas declaran en x-required-permission los permisos que exigen. Si falta un permiso requerido, se responde 403 sin aplicar cambios. GET /menu/media/images/{imageId} es público y se puede consultar sin token ni permisos. En PATCH /menu/entries/{entryId} y PATCH /menu/offers/{offerId} la lista contiene el permiso de gestión y el de estado: un cuerpo sin cambios de estado exige el de gestión, uno con solo cambios de estado exige el de estado y uno que los mezcla exige ambos. Menu no autentica a quien solicita ni asigna permisos.
 
     Estado y disponibilidad. status es el estado administrativo y solo lo cambia el administrador: ACTIVE, INACTIVE o ARCHIVED en entradas, y ACTIVE o INACTIVE en ofertas y opciones; los grupos de selección no tienen estado. isAvailable es la disponibilidad derivada, de solo lectura, que el servidor recalcula en entradas, ofertas, grupos de selección y opciones a partir de los eventos de disponibilidad de orígenes que emite Inventario y de la composición. Una oferta es ordenable si ella y su entrada están ACTIVE y ambas tienen isAvailable true. Ningún cambio de disponibilidad modifica status. Las entradas y las ofertas nuevas inician INACTIVE.
 
@@ -19,7 +19,7 @@ info:
 
     Errores. Los rechazos por reglas de dominio incluyen error.code en 409 y error.details.violations[].code en 422, con los valores de DomainErrorCode. Si Menu no puede consultar Inventario para validar artículos o para leer los datos de artículo de una receta, devuelve 502 sin aplicar cambios.
 
-    Eventos. Los eventos asíncronos entre Menu e Inventario no forman parte de este contrato HTTP: se definen en el contrato AsyncAPI docs/apis/menu/asyncapi.yaml (versión 1.0.0). Menu publica menu.source.created, menu.source.updated y menu.source.deleted para cada receta y cada opción INVENTORY_ITEM, y consume inventory.source.availability.updated para recalcular isAvailable. Las garantías de entrega quedan pendientes en OPEN-011 de la ERS.
+    Eventos. Los eventos asíncronos entre Menu e Inventario no forman parte de este contrato HTTP: se definen en el contrato AsyncAPI docs/apis/menu/asyncapi.yaml (versión 2.0.0). Menu publica menu.source.created, menu.source.updated y menu.source.deleted para cada receta y cada opción INVENTORY_ITEM, y consume inventory.source.availability.updated para recalcular isAvailable. Las garantías de entrega quedan pendientes en OPEN-011 de la ERS.
   license:
     name: MIT
     url: https://github.com/FMAT-Restaurant/Menu-Documentation/blob/main/LICENSE
@@ -1897,10 +1897,10 @@ paths:
       tags:
         - Imágenes
       operationId: getMenuImage
-      x-required-permission:
-        - menu:images:write
+      security: []
+      x-required-permission: []
       summary: Consultar una imagen
-      description: Devuelve la imagen y su ETag vigente, que se envía en If-Match para reemplazar su archivo. Exige menu:images:write porque solo sirve para preparar ese reemplazo.
+      description: Consulta pública que devuelve los metadatos de la imagen y su ETag vigente sin autenticación ni permisos. El ETag se envía en If-Match para reemplazar el archivo.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -1923,10 +1923,6 @@ paths:
                       thumbnailUrl: https://cdn.example.com/menu/hamburguesa-hawaiana-thumb.jpg
         '304':
           $ref: '#/components/responses/NotModified'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -2003,7 +1999,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT emitido por un servicio externo con la lista permissions (formato modulo:recurso:accion) que Menu compara con x-required-permission de cada operación.
+      description: JWT emitido por un servicio externo con la lista permissions (formato modulo:recurso:accion) que Menu compara con x-required-permission de las operaciones protegidas.
     inventoryBearerAuth:
       type: http
       scheme: bearer

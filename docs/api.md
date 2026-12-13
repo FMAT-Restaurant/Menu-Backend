@@ -6,8 +6,8 @@ El contrato servido está en [`src/main/resources/static/openapi.yaml`](../src/m
 
 La versión del contrato se fija en [`gradle.properties`](../gradle.properties):
 
-- `menu.contract.version` indica el `info.version` esperado, actualmente `8.0.2`.
-- `menu.contract.ref` identifica el tag o commit del que se descarga el bundle. [Bundle 8.0.2 en Menu-Documentation](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/0e9ca776825874555d899e7367451c6037b41227/docs/apis/menu/dist/openapi.yaml)
+- `menu.contract.version` indica el `info.version` esperado, actualmente `10.0.0`.
+- `menu.contract.ref` identifica el tag o commit del que se descarga el bundle. [Bundle 10.0.0 en Menu-Documentation](https://github.com/FMAT-Restaurant/Menu-Documentation/blob/0af23e312d9fde7b0480c1895f73e2d295b512e3/docs/apis/menu/dist/openapi.yaml)
 
 ```bash
 ./gradlew syncOpenApi
@@ -22,7 +22,7 @@ La tarea verifica las versiones de los bundles fijados en `gradle.properties` y 
 
 ## Permisos
 
-Cada operación exige los permisos de su `x-required-permission` en el contrato (RF-GEN-01). Se leen de la claim `permissions` del JWT de `Authorization: Bearer …`: un arreglo de strings `menu:<recurso>:<accion>`.
+Cada operación exige los permisos de su `x-required-permission` en el contrato (RF-GEN-01). Las operaciones públicas (`security: []` y `x-required-permission: []`) no exigen token ni permisos; hoy solo `getMenuImage`. Se leen de la claim `permissions` del JWT de `Authorization: Bearer …`: un arreglo de strings `menu:<recurso>:<accion>`.
 
 ### Confianza en el Gateway (BE-12)
 
@@ -52,7 +52,7 @@ Ni el Gateway ni Menu consultan la versión de sesión (`tv`): tras cerrar sesi�
   - El contrato no la define.
   - Responde con `Content-Type`, `Cache-Control: no-cache, public` y el SHA-256 del archivo como `ETag`. Con un `If-None-Match` vigente responde 304.
   - La URL de un archivo reemplazado responde 404. Consulte [Imágenes](#imágenes).
-  - `GET /menu/media/images/{imageId}` (`getMenuImage`) sigue exigiendo `menu:images:write`, como dice el contrato. Solo sirve para obtener el ETag y preparar el reemplazo del archivo.
+  - `GET /menu/media/images/{imageId}` (`getMenuImage`) también es público desde el contrato 10.0.0: responde sin token ni permisos. Devuelve los metadatos y el ETag que se envía en `If-Match` para reemplazar el archivo. Un `Authorization` ilegible sigue respondiendo 401, como en el resto de la API.
 
 ### Implementación
 
@@ -64,7 +64,7 @@ Ni el Gateway ni Menu consultan la versión de sesión (`tv`): tras cerrar sesi�
 - `OperationPermissionsContractTest` comprueba tres cosas:
   - que la tabla coincide con `x-required-permission` del contrato servido;
   - que cada handler tiene regla;
-  - que con solo su permiso ninguna operación responde 403.
+  - que con solo su permiso ninguna operación responde 403, y que las públicas responden sin token.
 - En las pruebas:
   - `TestTokens` genera los JWT;
   - `TestSecurityConfiguration` envía TK-ADMIN por defecto en MockMvc;
